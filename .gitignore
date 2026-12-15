@@ -1,0 +1,28 @@
+# Gradle / Android build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+**/build/
+.externalNativeBuild/
+.cxx/
+captures/
+
+# Local configuration and signing secrets
+local.properties
+keystore.properties
+keystore/
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+
+# Binaries / archives
+*.apk
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db

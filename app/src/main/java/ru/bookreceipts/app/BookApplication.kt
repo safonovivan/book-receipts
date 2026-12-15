@@ -1,0 +1,37 @@
+package ru.bookreceipts.app
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import ru.bookreceipts.app.data.ImageStore
+import ru.bookreceipts.app.data.RecipeDb
+import ru.bookreceipts.app.sync.SyncController
+
+class BookApplication : Application() {
+
+    lateinit var db: RecipeDb
+        private set
+
+    lateinit var images: ImageStore
+        private set
+
+    lateinit var sync: SyncController
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onCreate() {
+        super.onCreate()
+        db = RecipeDb(this)
+        images = ImageStore(this)
+        sync = SyncController(
+            context = this,
+            db = db,
+            images = images,
+            scope = appScope,
+            allowAnyInterface = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        )
+    }
+}
