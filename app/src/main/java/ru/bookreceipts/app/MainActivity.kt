@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
                     db = app.db,
                     images = app.images,
                     syncController = app.sync,
+                    updateManager = app.update,
                     syncRequest = syncRequest,
                     themeMode = themeMode,
                     onThemeModeChange = { mode ->

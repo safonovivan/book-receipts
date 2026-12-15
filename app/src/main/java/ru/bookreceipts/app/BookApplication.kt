@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import ru.bookreceipts.app.data.ImageStore
 import ru.bookreceipts.app.data.RecipeDb
 import ru.bookreceipts.app.sync.SyncController
+import ru.bookreceipts.app.update.UpdateManager
 
 class BookApplication : Application() {
 
@@ -18,6 +19,9 @@ class BookApplication : Application() {
         private set
 
     lateinit var sync: SyncController
+        private set
+
+    lateinit var update: UpdateManager
         private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -33,5 +37,6 @@ class BookApplication : Application() {
             scope = appScope,
             allowAnyInterface = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         )
+        update = UpdateManager(this, appScope)
     }
 }

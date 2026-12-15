@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,8 @@ import ru.bookreceipts.app.data.formatDuration
 import ru.bookreceipts.app.data.recipeCategories
 import ru.bookreceipts.app.sync.SyncController
 import ru.bookreceipts.app.sync.SyncState
+import ru.bookreceipts.app.update.UpdateManager
+import ru.bookreceipts.app.update.UpdateState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -96,6 +99,7 @@ fun BookApp(
     db: RecipeDb,
     images: ImageStore,
     syncController: SyncController,
+    updateManager: UpdateManager,
     syncRequest: Int = 0,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: (AppThemeMode) -> Unit = {}
@@ -104,6 +108,8 @@ fun BookApp(
     val context = LocalContext.current
     var onboardingDone by remember { mutableStateOf(OnboardingPrefs.read(context)) }
     var showOnboarding by rememberSaveable { mutableStateOf(false) }
+    var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
+    val updateState by updateManager.state.collectAsState()
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var screen by remember { mutableStateOf<Screen>(Screen.Book) }
@@ -120,6 +126,10 @@ fun BookApp(
         withContext(Dispatchers.IO) { db.seedIfEmpty(images) }
         recipes = withContext(Dispatchers.IO) { db.all() }
         loading = false
+    }
+
+    LaunchedEffect(Unit) {
+        updateManager.autoCheckIfDue()
     }
 
     if (!onboardingDone || showOnboarding) {
@@ -186,6 +196,7 @@ fun BookApp(
         Screen.Settings -> SettingsScreen(
             db = db,
             images = images,
+            updateManager = updateManager,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             onShowOnboarding = { showOnboarding = true },
@@ -241,6 +252,37 @@ fun BookApp(
                 )
             }
         }
+    }
+
+    val autoOffer = updateState as? UpdateState.Available
+    if (
+        autoOffer != null &&
+        !autoOffer.manual &&
+        autoOffer.release.version != dismissedUpdateVersion &&
+        screen == Screen.Book
+    ) {
+        AlertDialog(
+            onDismissRequest = { dismissedUpdateVersion = autoOffer.release.version },
+            title = { Text("Доступно обновление ${autoOffer.release.version}") },
+            text = {
+                Text("Вышла новая версия приложения. Открыть настройки, чтобы скачать и установить обновление?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dismissedUpdateVersion = autoOffer.release.version
+                        screen = Screen.Settings
+                    }
+                ) {
+                    Text("Перейти к обновлению", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dismissedUpdateVersion = autoOffer.release.version }) {
+                    Text("Позже", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
     }
 }
 
@@ -447,6 +489,7 @@ private fun ThemeModeOption(
 private fun SettingsScreen(
     db: RecipeDb,
     images: ImageStore,
+    updateManager: UpdateManager,
     themeMode: AppThemeMode,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onShowOnboarding: () -> Unit,
@@ -695,6 +738,11 @@ private fun SettingsScreen(
             Spacer(Modifier.height(28.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Spacer(Modifier.height(20.dp))
+            UpdateSection(manager = updateManager, versionName = versionName)
+
+            Spacer(Modifier.height(28.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Spacer(Modifier.height(20.dp))
             Text("О приложении", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Книга рецептов $versionName · ru.bookreceipts.app",
@@ -702,7 +750,7 @@ private fun SettingsScreen(
                 modifier = Modifier.padding(top = 6.dp)
             )
             Text(
-                "Локально, без аккаунтов и интернета",
+                "Локально, без аккаунтов и облака",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 2.dp)
             )
