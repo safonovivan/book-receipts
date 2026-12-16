@@ -170,7 +170,7 @@ fun DetailScreen(
                         "${recipe.servings} порц.",
                         recipe.category
                     ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 8.dp)
                 )
 
@@ -236,19 +236,15 @@ fun DetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { shareOpen = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp),
+                        modifier = Modifier.size(54.dp),
                         shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        contentPadding = PaddingValues(0.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Text(
-                            "Поделиться",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            maxLines = 1
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = "Поделиться",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     OutlinedButton(
@@ -478,7 +474,7 @@ private fun StepCard(index: Int, step: RecipeStep) {
                 if (step.durationSec > 0) {
                     Text(
                         formatDuration(step.durationSec),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -542,7 +538,7 @@ private fun IngredientLine(
         Column(horizontalAlignment = Alignment.End) {
             val amount = formatQuantity(qty, unit)
             if (amount.isNotBlank()) {
-                Text(amount, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(amount, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val extras = listOfNotNull(
                 note?.takeIf { it.isNotBlank() },
@@ -551,7 +547,7 @@ private fun IngredientLine(
             if (extras.isNotEmpty()) {
                 Text(
                     extras.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

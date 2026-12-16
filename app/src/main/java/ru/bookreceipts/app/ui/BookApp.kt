@@ -39,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -455,15 +456,25 @@ private fun BookScreen(
                             Text("Моя книга", style = MaterialTheme.typography.headlineLarge)
                             Text(
                                 if (recipes.isEmpty()) "Пока пусто" else "Рецептов: ${recipes.size}",
-                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
-                        TextButton(onClick = onShopping) {
-                            Text("Закупка", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        IconButton(onClick = onShopping) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shopping_cart),
+                                contentDescription = "Закупка",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        TextButton(onClick = onSettings) {
-                            Text("Настройки", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        IconButton(onClick = onSettings) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = "Настройки",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

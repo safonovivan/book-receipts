@@ -19,9 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,14 +49,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.bookreceipts.app.R
 import ru.bookreceipts.app.data.RecipeDb
 import ru.bookreceipts.app.data.ShoppingGroup
 import ru.bookreceipts.app.data.ShoppingItem
@@ -107,52 +111,69 @@ fun ShoppingScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.padding(16.dp)) {
-                    if (items.isEmpty()) {
-                        OutlinedButton(
-                            onClick = { addDialog = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Text("Добавить", color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { addDialog = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text("Добавить", color = MaterialTheme.colorScheme.onSurface)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { addDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_shopping_add),
+                            contentDescription = "Добавить пункт"
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { db.clearCheckedShopping() }
+                                items = withContext(Dispatchers.IO) { db.shoppingItems() }
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) { db.clearCheckedShopping() }
-                                        items = withContext(Dispatchers.IO) { db.shoppingItems() }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text("Очистить купленное", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { confirmClear = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Text("Очистить список", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        },
+                        enabled = items.any { it.checked },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_shopping_remove),
+                            contentDescription = "Убрать купленное"
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { confirmClear = true },
+                        enabled = items.isNotEmpty(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_list_clear),
+                            contentDescription = "Очистить список"
+                        )
                     }
                 }
             }
@@ -176,7 +197,7 @@ fun ShoppingScreen(
                 Text("Закупка", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 if (items.isNotEmpty()) {
-                    TextButton(
+                    IconButton(
                         onClick = {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -185,10 +206,14 @@ fun ShoppingScreen(
                             context.startActivity(Intent.createChooser(intent, "Поделиться списком"))
                         }
                     ) {
-                        Text("Поделиться", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = "Поделиться списком",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 } else {
-                    Spacer(Modifier.width(72.dp))
+                    Spacer(Modifier.width(48.dp))
                 }
             }
 
@@ -352,19 +377,25 @@ private fun ShoppingList(
                                 onCheckedChange = { onToggle(item) },
                                 colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                             )
-                            Column(Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     item.name,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (item.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                    textDecoration = if (item.checked) TextDecoration.LineThrough else null
+                                    textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 val amount = formatQuantity(item.qty, item.unit)
                                 if (amount.isNotBlank()) {
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
                                         amount,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textDecoration = if (item.checked) TextDecoration.LineThrough else null
                                     )
                                 }
                             }
