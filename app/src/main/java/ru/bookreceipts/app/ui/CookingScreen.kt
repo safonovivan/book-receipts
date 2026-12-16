@@ -1,10 +1,16 @@
 package ru.bookreceipts.app.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,7 +76,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import ru.bookreceipts.app.BookApplication
+import ru.bookreceipts.app.cooking.CookingRun
+import ru.bookreceipts.app.cooking.CookingRuntime
+import ru.bookreceipts.app.cooking.CookingService
 import ru.bookreceipts.app.cooking.CookingTimer
 import ru.bookreceipts.app.cooking.formatTimerClock
 import ru.bookreceipts.app.data.Ingredient
@@ -126,24 +141,84 @@ fun CookingScreen(recipe: Recipe, onExit: () -> Unit) {
 @Composable
 private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
     val steps = recipe.steps
-    var stepIndex by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val view = LocalView.current
+    val signal = remember { TimerSignal(context) }
+    val runtime = remember(context) {
+        (context.applicationContext as BookApplication).cooking
+    }
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    }
+    val activeOnEnter = remember(recipe.id) {
+        runtime.current()?.takeIf { it.recipeId == recipe.id }
+    }
+    val enterNow = remember(recipe.id) { SystemClock.elapsedRealtime() }
+    val initialIndex = activeOnEnter?.stepIndex?.coerceIn(0, steps.lastIndex) ?: 0
+    val initialTimer = if (activeOnEnter != null) {
+        if (activeOnEnter.isFinishedAt(enterNow)) {
+            activeOnEnter.timer.tick(enterNow)
+        } else {
+            activeOnEnter.timer
+        }
+    } else {
+        CookingTimer(initialIndex, steps[initialIndex].durationSec, steps[initialIndex].durationSec)
+    }
+
+    var stepIndex by rememberSaveable { mutableIntStateOf(initialIndex) }
     val index = stepIndex.coerceIn(0, steps.lastIndex)
     val step = steps[index]
 
     var timer by rememberSaveable(stateSaver = CookingTimerSaver) {
-        mutableStateOf(CookingTimer(0, step.durationSec, step.durationSec))
+        mutableStateOf(initialTimer)
     }
-    var signalled by rememberSaveable { mutableStateOf(false) }
+    var signalled by rememberSaveable {
+        mutableStateOf(activeOnEnter?.isFinishedAt(enterNow) == true)
+    }
     var exitDialog by rememberSaveable { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val listState = rememberLazyListState()
 
-    val context = LocalContext.current
-    val view = LocalView.current
-    val signal = remember { TimerSignal(context) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
-    DisposableEffect(signal) {
-        onDispose { signal.release() }
+    fun stopBackground() {
+        val hadRun = runtime.current()?.recipeId == recipe.id
+        runtime.clearForRecipe(recipe.id)
+        if (hadRun) CookingService.stopFromUi(context)
+    }
+
+    fun acknowledgeFinishedRun() {
+        val now = SystemClock.elapsedRealtime()
+        val active = runtime.current()
+        if (active != null && active.recipeId == recipe.id && active.isFinishedAt(now)) {
+            timer = active.timer.let { if (it.running) it.tick(now) else it }
+            nowMs = now
+            signalled = true
+            runtime.clearActive(active.id)
+            CookingService.stopFromUi(context)
+        }
+    }
+
+    fun askNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        if (uiPrefs.getBoolean("cooking_notif_asked", false)) return
+        uiPrefs.edit().putBoolean("cooking_notif_asked", true).apply()
+        runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    DisposableEffect(runtime, recipe.id) {
+        runtime.attach(recipe.id)
+        onDispose {
+            runtime.detach(recipe.id)
+            signal.release()
+        }
     }
     CookingWindow(keepAwake = true)
     BackHandler { exitDialog = true }
@@ -154,6 +229,37 @@ private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
 
     LaunchedEffect(index) {
         listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(recipe.id) {
+        val active = runtime.current()
+        if (active != null && active.recipeId != recipe.id) {
+            runtime.clearActive(active.id)
+            CookingService.stopFromUi(context)
+        }
+        acknowledgeFinishedRun()
+    }
+
+    LaunchedEffect(recipe.id) {
+        runtime.stopRequests.collect { request ->
+            if (request != null && request.run.recipeId == recipe.id) {
+                timer = request.run.timer
+                nowMs = SystemClock.elapsedRealtime()
+                signalled = request.run.timer.isFinished
+                runtime.consumeStop(request.runId)
+            }
+        }
+    }
+
+    val lifecycleOwner = context.findActivity() as? LifecycleOwner
+    DisposableEffect(lifecycleOwner, recipe.id) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                acknowledgeFinishedRun()
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
     LaunchedEffect(timer.running, timer.anchorMs) {
@@ -174,6 +280,8 @@ private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
     LaunchedEffect(timer.isFinished, index) {
         if (!timer.isFinished || signalled) return@LaunchedEffect
         signalled = true
+        val active = runtime.current()
+        if (active != null && active.recipeId == recipe.id) return@LaunchedEffect
         if (view.isShown && view.windowVisibility == View.VISIBLE) {
             signal.ring()
         }
@@ -182,6 +290,7 @@ private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
     fun goTo(target: Int) {
         val bounded = target.coerceIn(0, steps.lastIndex)
         if (bounded == index) return
+        stopBackground()
         stepIndex = bounded
         timer = timer.bindToStep(bounded, steps[bounded].durationSec)
         signalled = false
@@ -190,13 +299,43 @@ private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
     fun toggleTimer() {
         val now = SystemClock.elapsedRealtime()
         nowMs = now
-        signalled = false
-        timer = if (timer.running) timer.pause(now) else timer.start(now)
+        if (timer.running) {
+            signalled = false
+            timer = timer.pause(now)
+            stopBackground()
+        } else {
+            signalled = false
+            val started = timer.start(now)
+            timer = started
+            if (started.hasDuration) {
+                askNotificationsIfNeeded()
+                val run = CookingRun(
+                    id = nextRunId(runtime),
+                    recipeId = recipe.id,
+                    recipeTitle = recipe.title,
+                    stepIndex = index,
+                    stepCount = steps.size,
+                    timer = started
+                )
+                runtime.setActive(run)
+                if (!CookingService.start(context, run)) {
+                    runtime.clearActive(run.id)
+                }
+            }
+        }
     }
 
     fun resetTimer() {
+        stopBackground()
         signalled = false
         timer = timer.reset()
+        nowMs = SystemClock.elapsedRealtime()
+    }
+
+    fun leaveCooking() {
+        stopBackground()
+        signal.release()
+        onExit()
     }
 
     val remaining = if (timer.running) {
@@ -375,7 +514,7 @@ private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
                         goTo(next)
                     } else {
                         Toast.makeText(context, "Приятного аппетита!", Toast.LENGTH_SHORT).show()
-                        onExit()
+                        leaveCooking()
                     }
                 },
                 modifier = Modifier.height(48.dp),
@@ -409,7 +548,7 @@ private fun CookingContent(recipe: Recipe, onExit: () -> Unit) {
                     TextButton(
                         onClick = {
                             exitDialog = false
-                            onExit()
+                            leaveCooking()
                         }
                     ) {
                         Text("Выйти", color = MaterialTheme.colorScheme.primary)
@@ -732,6 +871,11 @@ private fun CookingWindow(keepAwake: Boolean) {
             }
         }
     }
+}
+
+private fun nextRunId(runtime: CookingRuntime): Long {
+    val previous = runtime.current()?.id ?: 0L
+    return maxOf(System.currentTimeMillis(), previous + 1L)
 }
 
 private fun stepPreview(text: String): String {

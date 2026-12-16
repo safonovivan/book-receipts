@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import ru.bookreceipts.app.cooking.CookingRuntime
 import ru.bookreceipts.app.data.ImageStore
 import ru.bookreceipts.app.data.RecipeDb
 import ru.bookreceipts.app.sync.SyncController
@@ -24,6 +25,9 @@ class BookApplication : Application() {
     lateinit var update: UpdateManager
         private set
 
+    lateinit var cooking: CookingRuntime
+        private set
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -38,5 +42,6 @@ class BookApplication : Application() {
             allowAnyInterface = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         )
         update = UpdateManager(this, appScope)
+        cooking = CookingRuntime()
     }
 }

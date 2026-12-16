@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.bookreceipts.app.cooking.CookingRuntime
+import ru.bookreceipts.app.cooking.CookingService
 import ru.bookreceipts.app.data.AutoBackup
 import ru.bookreceipts.app.data.BackupManager
 import ru.bookreceipts.app.data.ImageStore
@@ -100,7 +102,10 @@ fun BookApp(
     images: ImageStore,
     syncController: SyncController,
     updateManager: UpdateManager,
+    cookingRuntime: CookingRuntime,
     syncRequest: Int = 0,
+    cookingRecipeId: Long = -1L,
+    cookingRequest: Int = 0,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: (AppThemeMode) -> Unit = {}
 ) {
@@ -126,6 +131,18 @@ fun BookApp(
         withContext(Dispatchers.IO) { db.seedIfEmpty(images) }
         recipes = withContext(Dispatchers.IO) { db.all() }
         loading = false
+    }
+
+    LaunchedEffect(cookingRequest, loading) {
+        if (cookingRequest > 0 && !loading && cookingRecipeId > 0L) {
+            val exists = recipes.any { it.id == cookingRecipeId }
+            if (exists) {
+                screen = Screen.Cooking(cookingRecipeId)
+            } else {
+                cookingRuntime.clearActive()
+                CookingService.stopFromUi(context)
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -244,7 +261,11 @@ fun BookApp(
         is Screen.Cooking -> {
             val recipe = recipes.firstOrNull { it.id == current.id }
             if (recipe == null) {
-                LaunchedEffect(current.id) { screen = Screen.Book }
+                LaunchedEffect(current.id) {
+                    cookingRuntime.clearActive()
+                    CookingService.stopFromUi(context)
+                    screen = Screen.Book
+                }
             } else {
                 CookingScreen(
                     recipe = recipe,
