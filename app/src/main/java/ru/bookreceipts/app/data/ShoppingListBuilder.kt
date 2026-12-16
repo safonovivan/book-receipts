@@ -44,7 +44,7 @@ fun buildShoppingLines(portions: List<RecipePortion>): List<ShoppingLine> {
                 )
             } else {
                 val unit = amount.unit
-                val key = name.lowercase() + "|" + (unit ?: "")
+                val key = ingredientNameKey(name) + "|" + normalizeUnitKey(unit)
                 val existing = numeric[key]
                 numeric[key] = if (existing == null) {
                     ShoppingLine(

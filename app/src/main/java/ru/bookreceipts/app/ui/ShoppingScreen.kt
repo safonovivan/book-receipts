@@ -2,8 +2,10 @@ package ru.bookreceipts.app.ui
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,8 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -26,9 +26,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,18 +47,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ru.bookreceipts.app.data.Recipe
 import ru.bookreceipts.app.data.RecipeDb
-import ru.bookreceipts.app.data.RecipePortion
 import ru.bookreceipts.app.data.ShoppingGroup
 import ru.bookreceipts.app.data.ShoppingItem
-import ru.bookreceipts.app.data.buildShoppingLines
 import ru.bookreceipts.app.data.formatQuantity
 import ru.bookreceipts.app.data.groupFor
 import ru.bookreceipts.app.data.parseAmount
@@ -60,23 +65,19 @@ import ru.bookreceipts.app.data.shareText
 @Composable
 fun ShoppingScreen(
     db: RecipeDb,
-    recipes: List<Recipe>,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
     var items by remember { mutableStateOf<List<ShoppingItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var composing by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var portions by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var addDialog by remember { mutableStateOf(false) }
-    var confirmRebuild by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         items = withContext(Dispatchers.IO) { db.shoppingItems() }
         loading = false
-        composing = items.isEmpty()
     }
 
     fun reload() {
@@ -85,72 +86,73 @@ fun ShoppingScreen(
         }
     }
 
-    fun build() {
-        val chosen = recipes.filter { it.id in selected }.map { recipe ->
-            RecipePortion(recipe, portions[recipe.id] ?: recipe.servings)
-        }
-        val newItems = buildShoppingLines(chosen).map { line ->
-            ShoppingItem(
-                name = line.name,
-                qty = line.qty,
-                unit = line.unit,
-                group = line.group.title,
-                source = line.source
-            )
-        }
+    fun deleteItem(item: ShoppingItem) {
         scope.launch {
-            withContext(Dispatchers.IO) { db.replaceShopping(newItems) }
+            withContext(Dispatchers.IO) { db.deleteShopping(item.uid) }
             items = withContext(Dispatchers.IO) { db.shoppingItems() }
-            composing = false
-            selected = emptySet()
-            portions = emptyMap()
+            val result = snackbarHostState.showSnackbar(
+                message = "Удалено: ${item.name}",
+                actionLabel = "Вернуть",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                withContext(Dispatchers.IO) { db.restoreShopping(item.uid) }
+                items = withContext(Dispatchers.IO) { db.shoppingItems() }
+            }
         }
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (composing) {
-                BuildButton(
-                    count = selected.size,
-                    enabled = selected.isNotEmpty(),
-                    onBuild = { build() }
-                )
-            } else if (items.isNotEmpty()) {
+            Surface(color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.padding(16.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (items.isEmpty()) {
                         OutlinedButton(
                             onClick = { addDialog = true },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
                             Text("Добавить", color = MaterialTheme.colorScheme.onSurface)
                         }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { addDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Text("Добавить", color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { db.clearCheckedShopping() }
+                                        items = withContext(Dispatchers.IO) { db.shoppingItems() }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Text("Очистить купленное", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                            }
+                        }
                         OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { db.clearCheckedShopping() }
-                                    items = withContext(Dispatchers.IO) { db.shoppingItems() }
-                                    if (items.isEmpty()) composing = true
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
+                            onClick = { confirmClear = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
-                            Text("Очистить купленное", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                            Text("Очистить список", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    }
-                    OutlinedButton(
-                        onClick = { confirmRebuild = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Text("Собрать заново", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -173,7 +175,7 @@ fun ShoppingScreen(
                 Spacer(Modifier.weight(1f))
                 Text("Закупка", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
-                if (!composing && items.isNotEmpty()) {
+                if (items.isNotEmpty()) {
                     TextButton(
                         onClick = {
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -190,46 +192,49 @@ fun ShoppingScreen(
                 }
             }
 
-            if (loading) {
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    "Загружаем…",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                return@Column
-            }
-
-            if (composing) {
-                ComposeList(
-                    recipes = recipes,
-                    selected = selected,
-                    portions = portions,
-                    onToggle = { recipe ->
-                        if (recipe.id in selected) {
-                            selected = selected - recipe.id
-                            portions = portions - recipe.id
-                        } else {
-                            selected = selected + recipe.id
-                            portions = portions + (recipe.id to recipe.servings)
-                        }
-                    },
-                    onServings = { recipe, value ->
-                        portions = portions + (recipe.id to value.coerceIn(1, 99))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when {
+                    loading -> Text(
+                        "Загружаем…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                    items.isEmpty() -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 28.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            "Список покупок пуст",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Добавляйте ингредиенты из рецепта кнопкой «В закупку» или выберите несколько рецептов в книге долгим нажатием.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
-                )
-            } else {
-                ShoppingList(
-                    items = items,
-                    onToggle = { item ->
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                db.setShoppingChecked(item.uid, !item.checked)
+                    else -> ShoppingList(
+                        items = items,
+                        onToggle = { item ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    db.setShoppingChecked(item.uid, !item.checked)
+                                }
+                                items = withContext(Dispatchers.IO) { db.shoppingItems() }
                             }
-                            items = withContext(Dispatchers.IO) { db.shoppingItems() }
-                        }
-                    }
-                )
+                        },
+                        onDelete = { item -> deleteItem(item) }
+                    )
+                }
             }
         }
     }
@@ -254,25 +259,28 @@ fun ShoppingScreen(
         )
     }
 
-    if (confirmRebuild) {
+    if (confirmClear) {
         AlertDialog(
-            onDismissRequest = { confirmRebuild = false },
-            title = { Text("Собрать заново?") },
-            text = { Text("Текущий список заменится новым из выбранных рецептов.") },
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Очистить список?") },
+            text = {
+                Text("Все пункты закупки будут удалены на этом телефоне и на втором после синхронизации.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        confirmRebuild = false
-                        composing = true
-                        selected = emptySet()
-                        portions = emptyMap()
+                        confirmClear = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { db.clearShopping() }
+                            items = withContext(Dispatchers.IO) { db.shoppingItems() }
+                        }
                     }
                 ) {
-                    Text("Собрать", color = MaterialTheme.colorScheme.primary)
+                    Text("Очистить", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRebuild = false }) {
+                TextButton(onClick = { confirmClear = false }) {
                     Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -280,89 +288,13 @@ fun ShoppingScreen(
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
-private fun ComposeList(
-    recipes: List<Recipe>,
-    selected: Set<Long>,
-    portions: Map<Long, Int>,
-    onToggle: (Recipe) -> Unit,
-    onServings: (Recipe, Int) -> Unit
+private fun ShoppingList(
+    items: List<ShoppingItem>,
+    onToggle: (ShoppingItem) -> Unit,
+    onDelete: (ShoppingItem) -> Unit
 ) {
-    if (recipes.isEmpty()) {
-        Text(
-            "В книге пока нет рецептов",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        return
-    }
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item {
-            Text(
-                "Выберите рецепты и укажите, на сколько порций готовить",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        items(recipes, key = { it.id }) { recipe ->
-            val checked = recipe.id in selected
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = checked,
-                        onCheckedChange = { onToggle(recipe) },
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(recipe.title, style = MaterialTheme.typography.titleSmall)
-                        if (checked) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = {
-                                    onServings(recipe, (portions[recipe.id] ?: recipe.servings) - 1)
-                                }) { Text("−", color = MaterialTheme.colorScheme.onSurface) }
-                                Text(
-                                    "${portions[recipe.id] ?: recipe.servings} порц.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                TextButton(onClick = {
-                                    onServings(recipe, (portions[recipe.id] ?: recipe.servings) + 1)
-                                }) { Text("+", color = MaterialTheme.colorScheme.onSurface) }
-                            }
-                        } else {
-                            Text(
-                                "В рецепте ${recipe.servings} порц.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShoppingList(items: List<ShoppingItem>, onToggle: (ShoppingItem) -> Unit) {
-    if (items.isEmpty()) {
-        Text(
-            "Список пуст",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-        )
-        return
-    }
     LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
         ShoppingGroup.ordered.forEach { group ->
             val lines = items.filter { it.group == group.title }
@@ -376,66 +308,71 @@ private fun ShoppingList(items: List<ShoppingItem>, onToggle: (ShoppingItem) -> 
                 )
             }
             items(lines, key = { it.uid }) { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggle(item) }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = item.checked,
-                        onCheckedChange = { onToggle(item) },
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (item.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            textDecoration = if (item.checked) TextDecoration.LineThrough else null
-                        )
-                        val amount = formatQuantity(item.qty, item.unit)
-                        val details = listOfNotNull(amount.ifBlank { null }, item.source?.let { "из «$it»" })
-                        if (details.isNotEmpty()) {
+                var deleteHandled by remember(item.uid, item.updatedAt) { mutableStateOf(false) }
+                val dismissState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value == SwipeToDismissBoxValue.EndToStart && !deleteHandled) {
+                            deleteHandled = true
+                            onDelete(item)
+                        }
+                        false
+                    }
+                )
+                SwipeToDismissBox(
+                    state = dismissState,
+                    enableDismissFromStartToEnd = false,
+                    enableDismissFromEndToStart = true,
+                    backgroundContent = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
                             Text(
-                                details.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                "Удалить",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.background)
+                                .clickable { onToggle(item) }
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = item.checked,
+                                onCheckedChange = { onToggle(item) },
+                                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (item.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    textDecoration = if (item.checked) TextDecoration.LineThrough else null
+                                )
+                                val amount = formatQuantity(item.qty, item.unit)
+                                if (amount.isNotBlank()) {
+                                    Text(
+                                        amount,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-        }
-    }
-}
-
-@Composable
-private fun BuildButton(
-    count: Int,
-    enabled: Boolean,
-    onBuild: () -> Unit
-) {
-    Surface(color = MaterialTheme.colorScheme.background) {
-        Button(
-            onClick = onBuild,
-            enabled = enabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .height(52.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            )
-        ) {
-            Text(
-                if (count == 0) "Собрать список" else "Собрать список · рецептов: $count",
-                fontWeight = FontWeight.Bold
-            )
         }
     }
 }

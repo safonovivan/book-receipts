@@ -7,7 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -34,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.bookreceipts.app.R
 import ru.bookreceipts.app.cooking.CookingRuntime
 import ru.bookreceipts.app.cooking.CookingService
 import ru.bookreceipts.app.data.AutoBackup
@@ -74,6 +81,8 @@ import ru.bookreceipts.app.data.ImageStore
 import ru.bookreceipts.app.data.PhotoIndex
 import ru.bookreceipts.app.data.Recipe
 import ru.bookreceipts.app.data.RecipeDb
+import ru.bookreceipts.app.data.RecipePortion
+import ru.bookreceipts.app.data.buildShoppingLines
 import ru.bookreceipts.app.data.formatDuration
 import ru.bookreceipts.app.data.recipeCategories
 import ru.bookreceipts.app.sync.SyncController
@@ -167,6 +176,18 @@ fun BookApp(
         return
     }
 
+    fun addToShopping(portions: List<RecipePortion>) {
+        scope.launch {
+            val lines = withContext(Dispatchers.Default) { buildShoppingLines(portions) }
+            if (lines.isEmpty()) {
+                Toast.makeText(context, "В выбранных рецептах нет ингредиентов", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            withContext(Dispatchers.IO) { db.mergeShopping(lines) }
+            Toast.makeText(context, "Добавлено в закупку", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     BackHandler(enabled = screen != Screen.Book && screen !is Screen.Cooking) {
         screen = Screen.Book
     }
@@ -182,7 +203,8 @@ fun BookApp(
             onOpen = { screen = Screen.Detail(it) },
             onAdd = { screen = Screen.Editor(null) },
             onShopping = { screen = Screen.Shopping },
-            onSettings = { screen = Screen.Settings }
+            onSettings = { screen = Screen.Settings },
+            onAddToShopping = { portions -> addToShopping(portions) }
         )
 
         is Screen.Editor -> {
@@ -240,7 +262,6 @@ fun BookApp(
 
         Screen.Shopping -> ShoppingScreen(
             db = db,
-            recipes = recipes,
             onBack = { screen = Screen.Book }
         )
 
@@ -249,6 +270,9 @@ fun BookApp(
             onBack = { screen = Screen.Book },
             onEdit = { recipe -> screen = Screen.Editor(recipe.id) },
             onCook = { recipe -> screen = Screen.Cooking(recipe.id) },
+            onAddToShopping = { recipe, servings ->
+                addToShopping(listOf(RecipePortion(recipe, servings)))
+            },
             onDelete = { recipe ->
                 scope.launch {
                     withContext(Dispatchers.IO) { db.markDeleted(recipe.uid) }
@@ -318,7 +342,8 @@ private fun BookScreen(
     onOpen: (Long) -> Unit,
     onAdd: () -> Unit,
     onShopping: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onAddToShopping: (List<RecipePortion>) -> Unit
 ) {
     val categories = remember(recipes) {
         listOf("Все") + recipeCategories(recipes)
@@ -332,6 +357,19 @@ private fun BookScreen(
             byCategory && byQuery
         }
     }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var addDialogRecipes by remember { mutableStateOf<List<Recipe>?>(null) }
+
+    fun clearSelection() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    BackHandler(enabled = selectionMode) {
+        clearSelection()
+    }
+
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current.density
     val cardTargetWidth = remember(configuration.screenWidthDp, density) {
@@ -341,12 +379,43 @@ private fun BookScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAdd,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Text("+", fontSize = 28.sp, fontWeight = FontWeight.Light)
+            if (!selectionMode) {
+                FloatingActionButton(
+                    onClick = onAdd,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Text("+", fontSize = 28.sp, fontWeight = FontWeight.Light)
+                }
+            }
+        },
+        bottomBar = {
+            if (selectionMode) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Button(
+                        onClick = {
+                            val selectedRecipes = recipes.filter { it.id in selectedIds }
+                            if (selectedRecipes.isNotEmpty()) addDialogRecipes = selectedRecipes
+                        },
+                        enabled = selectedIds.isNotEmpty(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_shopping_add),
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("В закупку", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     ) { padding ->
@@ -357,23 +426,45 @@ private fun BookScreen(
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Моя книга", style = MaterialTheme.typography.headlineLarge)
-                        Text(
-                            if (recipes.isEmpty()) "Пока пусто" else "Рецептов: ${recipes.size}",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
+                if (selectionMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Выбрано: ${selectedIds.size}",
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Text(
+                                "Нажмите на рецепты, чтобы изменить выбор",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        TextButton(onClick = { clearSelection() }) {
+                            Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    TextButton(onClick = onShopping) {
-                        Text("Закупка", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
-                    TextButton(onClick = onSettings) {
-                        Text("Настройки", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Моя книга", style = MaterialTheme.typography.headlineLarge)
+                            Text(
+                                if (recipes.isEmpty()) "Пока пусто" else "Рецептов: ${recipes.size}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        TextButton(onClick = onShopping) {
+                            Text("Закупка", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = onSettings) {
+                            Text("Настройки", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -426,7 +517,12 @@ private fun BookScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 100.dp),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 16.dp,
+                        bottom = if (selectionMode) 24.dp else 100.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
@@ -435,33 +531,104 @@ private fun BookScreen(
                         RecipeCard(
                             recipe = recipe,
                             imageTargetWidth = cardTargetWidth,
-                            onClick = { onOpen(recipe.id) }
+                            selected = recipe.id in selectedIds,
+                            selectionMode = selectionMode,
+                            onClick = {
+                                if (selectionMode) {
+                                    val updated = if (recipe.id in selectedIds) {
+                                        selectedIds - recipe.id
+                                    } else {
+                                        selectedIds + recipe.id
+                                    }
+                                    selectedIds = updated
+                                    if (updated.isEmpty()) selectionMode = false
+                                } else {
+                                    onOpen(recipe.id)
+                                }
+                            },
+                            onLongClick = {
+                                if (!selectionMode) {
+                                    selectionMode = true
+                                    selectedIds = setOf(recipe.id)
+                                }
+                            }
                         )
                     }
                 }
             }
         }
     }
+
+    addDialogRecipes?.let { chosen ->
+        AddToShoppingDialog(
+            recipes = chosen,
+            onDismiss = { addDialogRecipes = null },
+            onConfirm = { portions ->
+                addDialogRecipes = null
+                clearSelection()
+                onAddToShopping(portions)
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecipeCard(recipe: Recipe, imageTargetWidth: Int, onClick: () -> Unit) {
+private fun RecipeCard(
+    recipe: Recipe,
+    imageTargetWidth: Int,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Column {
-            RecipeImage(
-                path = recipe.coverPath,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp),
-                targetWidth = imageTargetWidth
-            )
+            Box {
+                RecipeImage(
+                    path = recipe.coverPath,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    targetWidth = imageTargetWidth
+                )
+                if (selectionMode) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+                        },
+                        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(26.dp)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (selected) {
+                                Text(
+                                    "✓",
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Column(Modifier.padding(10.dp)) {
                 Text(
                     recipe.title,

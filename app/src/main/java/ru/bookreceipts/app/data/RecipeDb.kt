@@ -849,6 +849,91 @@ class RecipeDb(context: Context) :
         }
     }
 
+    fun mergeShopping(lines: List<ShoppingLine>) {
+        if (lines.isEmpty()) return
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val existing = mutableListOf<ShoppingItem>()
+            db.rawQuery(
+                "SELECT * FROM shopping_items WHERE deleted_at IS NULL ORDER BY sort, name, uid",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) existing += readShoppingItem(cursor)
+            }
+            val nextSort = db.rawQuery(
+                "SELECT COALESCE(MAX(sort), -1) + 1 FROM shopping_items",
+                null
+            ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+            val plan = planShoppingMerge(
+                existing = existing,
+                additions = lines,
+                now = now,
+                nextSort = nextSort,
+                newUid = { UUID.randomUUID().toString() }
+            )
+            plan.updates.forEach { item ->
+                db.update(
+                    "shopping_items",
+                    shoppingValues(item).apply { put("updated_at", now) },
+                    "_id = ?",
+                    arrayOf(item.id.toString())
+                )
+            }
+            plan.inserts.forEach { item ->
+                db.insert(
+                    "shopping_items",
+                    null,
+                    shoppingValues(item).apply { put("updated_at", now) }
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun deleteShopping(uid: String) {
+        val now = System.currentTimeMillis()
+        writableDatabase.update(
+            "shopping_items",
+            ContentValues().apply {
+                put("deleted_at", now)
+                put("updated_at", now)
+            },
+            "uid = ? AND deleted_at IS NULL",
+            arrayOf(uid)
+        )
+    }
+
+    fun restoreShopping(uid: String) {
+        val now = System.currentTimeMillis()
+        writableDatabase.update(
+            "shopping_items",
+            ContentValues().apply {
+                putNull("deleted_at")
+                put("updated_at", now)
+            },
+            "uid = ?",
+            arrayOf(uid)
+        )
+    }
+
+    fun clearShopping() {
+        val now = System.currentTimeMillis()
+        writableDatabase.update(
+            "shopping_items",
+            ContentValues().apply {
+                put("deleted_at", now)
+                put("updated_at", now)
+            },
+            "deleted_at IS NULL",
+            null
+        )
+    }
+
     fun addShopping(item: ShoppingItem) {
         val db = writableDatabase
         val now = System.currentTimeMillis()

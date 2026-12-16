@@ -25,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -42,12 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.bookreceipts.app.R
 import ru.bookreceipts.app.data.Ingredient
 import ru.bookreceipts.app.data.ListedIngredient
 import ru.bookreceipts.app.data.Recipe
@@ -63,7 +66,8 @@ fun DetailScreen(
     onBack: () -> Unit,
     onEdit: (Recipe) -> Unit,
     onCook: (Recipe) -> Unit,
-    onDelete: (Recipe) -> Unit
+    onDelete: (Recipe) -> Unit,
+    onAddToShopping: (Recipe, Int) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -71,6 +75,7 @@ fun DetailScreen(
     var bySteps by remember(recipe?.uid) { mutableStateOf(true) }
     var shareOpen by remember(recipe?.uid) { mutableStateOf(false) }
     var excludeComment by remember(recipe?.uid) { mutableStateOf(false) }
+    var addToShopping by remember(recipe?.uid) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
     if (recipe == null) {
@@ -228,16 +233,37 @@ fun DetailScreen(
                 }
 
                 Spacer(Modifier.height(24.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { shareOpen = true },
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp),
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Text("Поделиться", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Поделиться",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { addToShopping = true },
+                        enabled = recipe.ingredients.isNotEmpty(),
+                        modifier = Modifier.size(54.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_shopping_add),
+                            contentDescription = "В закупку",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                     Button(
                         onClick = { onCook(recipe) },
@@ -245,12 +271,13 @@ fun DetailScreen(
                             .weight(1f)
                             .height(54.dp),
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
-                        Text("Готовлю", fontWeight = FontWeight.Bold)
+                        Text("Готовлю", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }
@@ -391,6 +418,17 @@ fun DetailScreen(
                 TextButton(onClick = { shareOpen = false }, enabled = !busy) {
                     Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        )
+    }
+
+    if (addToShopping) {
+        AddToShoppingDialog(
+            recipes = listOf(recipe),
+            onDismiss = { addToShopping = false },
+            onConfirm = { portions ->
+                addToShopping = false
+                portions.firstOrNull()?.let { onAddToShopping(recipe, it.servings) }
             }
         )
     }

@@ -73,8 +73,8 @@ data class ShoppingMatchKey(
 )
 
 fun shoppingMatchKey(item: ShoppingItem): ShoppingMatchKey {
-    val name = item.name.trim().lowercase()
-    val unit = item.unit?.trim()?.lowercase().orEmpty()
+    val name = ingredientNameKey(item.name)
+    val unit = normalizeUnitKey(item.unit)
     val source = if (item.qty == null) {
         item.source?.trim()?.lowercase()?.ifBlank { null }
     } else {
