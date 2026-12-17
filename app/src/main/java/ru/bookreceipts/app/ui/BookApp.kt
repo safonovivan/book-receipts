@@ -79,6 +79,8 @@ import ru.bookreceipts.app.cooking.CookingService
 import ru.bookreceipts.app.data.AutoBackup
 import ru.bookreceipts.app.data.BackupManager
 import ru.bookreceipts.app.data.ImageStore
+import ru.bookreceipts.app.data.Menu
+import ru.bookreceipts.app.data.MenuStore
 import ru.bookreceipts.app.data.PhotoIndex
 import ru.bookreceipts.app.data.Recipe
 import ru.bookreceipts.app.data.RecipeDb
@@ -102,6 +104,8 @@ private sealed interface Screen {
     data object Settings : Screen
     data object Sync : Screen
     data object Shopping : Screen
+    data object Menus : Screen
+    data class MenuDetail(val id: String) : Screen
     data class Detail(val id: Long) : Screen
     data class Cooking(val id: Long) : Screen
 }
@@ -121,6 +125,8 @@ fun BookApp(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val menuStore = remember(context) { MenuStore(context) }
+    var menus by remember { mutableStateOf<List<Menu>>(emptyList()) }
     var onboardingDone by remember { mutableStateOf(OnboardingPrefs.read(context)) }
     var showOnboarding by rememberSaveable { mutableStateOf(false) }
     var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,6 +146,7 @@ fun BookApp(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { db.seedIfEmpty(images) }
         recipes = withContext(Dispatchers.IO) { db.all() }
+        menus = withContext(Dispatchers.IO) { menuStore.load() }
         loading = false
     }
 
@@ -189,8 +196,46 @@ fun BookApp(
         }
     }
 
+    fun createMenu(title: String, chosen: List<Recipe>) {
+        val uids = chosen.map { it.uid }
+        val before = menus.size
+        scope.launch {
+            val updated = withContext(Dispatchers.IO) { menuStore.create(title, uids) }
+            menus = updated
+            if (updated.size > before) {
+                val name = updated.lastOrNull()?.title ?: title
+                Toast.makeText(context, "Добавлено в меню «$name»", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun addRecipesToMenu(menuId: String, chosen: List<Recipe>) {
+        val uids = chosen.map { it.uid }
+        scope.launch {
+            val before = menus.firstOrNull { it.id == menuId }?.recipeUids?.size ?: 0
+            val updated = withContext(Dispatchers.IO) { menuStore.addRecipes(menuId, uids) }
+            menus = updated
+            val target = updated.firstOrNull { it.id == menuId } ?: return@launch
+            val text = if (target.recipeUids.size > before) {
+                "Добавлено в меню «${target.title}»"
+            } else {
+                "Уже в меню «${target.title}»"
+            }
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun removeMenu(id: String) {
+        scope.launch {
+            menus = withContext(Dispatchers.IO) { menuStore.delete(id) }
+        }
+    }
+
     BackHandler(enabled = screen != Screen.Book && screen !is Screen.Cooking) {
-        screen = Screen.Book
+        screen = when (screen) {
+            is Screen.MenuDetail -> Screen.Menus
+            else -> Screen.Book
+        }
     }
 
     when (val current = screen) {
@@ -204,8 +249,12 @@ fun BookApp(
             onOpen = { screen = Screen.Detail(it) },
             onAdd = { screen = Screen.Editor(null) },
             onShopping = { screen = Screen.Shopping },
+            onMenus = { screen = Screen.Menus },
             onSettings = { screen = Screen.Settings },
-            onAddToShopping = { portions -> addToShopping(portions) }
+            onAddToShopping = { portions -> addToShopping(portions) },
+            menus = menus,
+            onCreateMenu = { title, chosen -> createMenu(title, chosen) },
+            onAddToMenu = { menuId, chosen -> addRecipesToMenu(menuId, chosen) }
         )
 
         is Screen.Editor -> {
@@ -265,6 +314,45 @@ fun BookApp(
             db = db,
             onBack = { screen = Screen.Book }
         )
+
+        Screen.Menus -> MenuListScreen(
+            menus = menus,
+            recipes = recipes,
+            onBack = { screen = Screen.Book },
+            onOpen = { screen = Screen.MenuDetail(it) },
+            onDelete = { removeMenu(it) }
+        )
+
+        is Screen.MenuDetail -> {
+            val menu = menus.firstOrNull { it.id == current.id }
+            MenuDetailScreen(
+                menu = menu,
+                recipes = recipes,
+                onBack = { screen = Screen.Menus },
+                onOpenRecipe = { screen = Screen.Detail(it) },
+                onRemoveRecipe = { uid ->
+                    scope.launch {
+                        menus = withContext(Dispatchers.IO) {
+                            menuStore.removeRecipe(current.id, uid)
+                        }
+                    }
+                },
+                onRename = { title ->
+                    scope.launch {
+                        menus = withContext(Dispatchers.IO) {
+                            menuStore.rename(current.id, title)
+                        }
+                    }
+                },
+                onDeleteMenu = {
+                    scope.launch {
+                        menus = withContext(Dispatchers.IO) { menuStore.delete(current.id) }
+                        screen = Screen.Menus
+                    }
+                },
+                onToShopping = { portions -> addToShopping(portions) }
+            )
+        }
 
         is Screen.Detail -> DetailScreen(
             recipe = recipes.firstOrNull { it.id == current.id },
@@ -343,8 +431,12 @@ private fun BookScreen(
     onOpen: (Long) -> Unit,
     onAdd: () -> Unit,
     onShopping: () -> Unit,
+    onMenus: () -> Unit,
     onSettings: () -> Unit,
-    onAddToShopping: (List<RecipePortion>) -> Unit
+    onAddToShopping: (List<RecipePortion>) -> Unit,
+    menus: List<Menu>,
+    onCreateMenu: (String, List<Recipe>) -> Unit,
+    onAddToMenu: (String, List<Recipe>) -> Unit
 ) {
     val categories = remember(recipes) {
         listOf("Все") + recipeCategories(recipes)
@@ -361,6 +453,7 @@ private fun BookScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var addDialogRecipes by remember { mutableStateOf<List<Recipe>?>(null) }
+    var menuDialogRecipes by remember { mutableStateOf<List<Recipe>?>(null) }
 
     fun clearSelection() {
         selectionMode = false
@@ -393,28 +486,61 @@ private fun BookScreen(
         bottomBar = {
             if (selectionMode) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    Button(
-                        onClick = {
-                            val selectedRecipes = recipes.filter { it.id in selectedIds }
-                            if (selectedRecipes.isNotEmpty()) addDialogRecipes = selectedRecipes
-                        },
-                        enabled = selectedIds.isNotEmpty(),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_shopping_add),
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("В закупку", fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = {
+                                val selectedRecipes = recipes.filter { it.id in selectedIds }
+                                if (selectedRecipes.isNotEmpty()) addDialogRecipes = selectedRecipes
+                            },
+                            enabled = selectedIds.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shopping_add),
+                                contentDescription = null
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("В закупку", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val selectedRecipes = recipes.filter { it.id in selectedIds }
+                                if (selectedRecipes.isNotEmpty()) menuDialogRecipes = selectedRecipes
+                            },
+                            enabled = selectedIds.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "В меню",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -453,13 +579,30 @@ private fun BookScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Моя книга", style = MaterialTheme.typography.headlineLarge)
+                            Text(
+                                "Моя книга",
+                                style = if (configuration.screenWidthDp < 360) {
+                                    MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = 24.sp,
+                                        lineHeight = 28.sp
+                                    )
+                                } else {
+                                    MaterialTheme.typography.headlineLarge
+                                }
+                            )
                             Text(
                                 if (recipes.isEmpty()) "Пока пусто" else "Рецептов: ${recipes.size}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        IconButton(onClick = onMenus) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = "Меню",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(onClick = onShopping) {
@@ -578,6 +721,24 @@ private fun BookScreen(
                 addDialogRecipes = null
                 clearSelection()
                 onAddToShopping(portions)
+            }
+        )
+    }
+
+    menuDialogRecipes?.let { chosen ->
+        AddToMenuDialog(
+            selectedCount = chosen.size,
+            menus = menus,
+            onDismiss = { menuDialogRecipes = null },
+            onAddToExisting = { menu ->
+                menuDialogRecipes = null
+                clearSelection()
+                onAddToMenu(menu.id, chosen)
+            },
+            onCreate = { title ->
+                menuDialogRecipes = null
+                clearSelection()
+                onCreateMenu(title, chosen)
             }
         )
     }
