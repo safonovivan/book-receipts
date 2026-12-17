@@ -352,8 +352,7 @@ fun MenuDetailScreen(
 @Composable
 private fun HeaderRow(
     title: String,
-    onBack: () -> Unit,
-    trailing: @Composable () -> Unit = {}
+    onBack: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -364,15 +363,14 @@ private fun HeaderRow(
         TextButton(onClick = onBack) {
             Text("‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Spacer(Modifier.weight(1f))
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp),
             textAlign = TextAlign.Center
         )
-        trailing()
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(48.dp))
     }
 }
