@@ -67,6 +67,7 @@ fun DetailScreen(
     onEdit: (Recipe) -> Unit,
     onCook: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
+    onShareQr: (Recipe) -> Unit,
     onAddToShopping: (Recipe, Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -363,6 +364,24 @@ fun DetailScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            shareOpen = false
+                            onShareQr(recipe)
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Text("Поделиться по QR", color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Text(
+                        "По QR рецепт передаётся целиком — с комментарием и фото.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                    )
                     OutlinedButton(
                         onClick = { sharePdf(false) },
                         enabled = !busy,

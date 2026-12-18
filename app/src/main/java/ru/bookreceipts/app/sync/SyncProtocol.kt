@@ -21,6 +21,7 @@ object SyncProtocol {
     const val PREFIX = "/v1"
 
     const val FEATURE_SHOPPING = "shopping"
+    const val FEATURE_SHARE = "share"
 
     const val MAX_PAGE = 500
     const val MAX_BATCH = 50

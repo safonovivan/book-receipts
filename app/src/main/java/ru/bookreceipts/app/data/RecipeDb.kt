@@ -1071,9 +1071,13 @@ class RecipeDb(context: Context) :
     }
 
     private fun conflictTitle(title: String, now: Long): String {
-        val stamp = java.text.SimpleDateFormat("dd.MM", java.util.Locale.getDefault())
-            .format(java.util.Date(now))
-        return "$title (конфликт $stamp)"
+        val stamp = ConflictTitles.formatDate(now)
+        val titles = readableDatabase.rawQuery("SELECT title FROM recipes", null).use { cursor ->
+            val result = mutableListOf<String>()
+            while (cursor.moveToNext()) result += cursor.getString(0)
+            result
+        }
+        return ConflictTitles.nextTitle(title, stamp, titles)
     }
 
     fun syncEntries(photos: PhotoIndex): List<SyncEntry> =

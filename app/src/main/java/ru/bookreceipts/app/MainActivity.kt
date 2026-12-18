@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
                     db = app.db,
                     images = app.images,
                     syncController = app.sync,
+                    shareController = app.share,
                     updateManager = app.update,
                     cookingRuntime = app.cooking,
                     syncRequest = syncRequest,

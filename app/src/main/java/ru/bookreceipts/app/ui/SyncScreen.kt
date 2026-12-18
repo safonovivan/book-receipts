@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +59,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import ru.bookreceipts.app.sync.LibraryName
 import ru.bookreceipts.app.sync.QrCodec
+import ru.bookreceipts.app.sync.ScannedInvite
 import ru.bookreceipts.app.sync.SyncController
 import ru.bookreceipts.app.sync.SyncInvite
 import ru.bookreceipts.app.sync.SyncRole
@@ -165,9 +167,21 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
 
     if (scanning) {
         QrScanScreen(
-            onScanned = { invite: SyncInvite ->
+            onScanned = { scanned ->
                 scanning = false
-                controller.join(invite.host, invite.port.toString(), invite.token)
+                when (scanned) {
+                    is ScannedInvite.Sync -> {
+                        val invite = scanned.invite
+                        controller.join(invite.host, invite.port.toString(), invite.token)
+                    }
+                    is ScannedInvite.Share -> {
+                        Toast.makeText(
+                            context,
+                            "Это QR «Поделиться». Откройте Настройки → Получить рецепты по QR",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             },
             onCancel = { scanning = false }
         )

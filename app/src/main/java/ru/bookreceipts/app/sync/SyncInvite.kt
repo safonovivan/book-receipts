@@ -33,6 +33,7 @@ data class SyncInvite(
             val text = raw.trim()
             if (!text.startsWith("$SCHEME://")) return null
             val uri = runCatching { URI(text) }.getOrNull() ?: return null
+            if (!AUTHORITY.equals(uri.host, ignoreCase = true)) return null
             val query = uri.rawQuery ?: return null
             val params = parseQuery(query)
 

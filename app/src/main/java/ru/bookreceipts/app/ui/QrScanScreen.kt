@@ -53,14 +53,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.zxing.MultiFormatReader
 import ru.bookreceipts.app.sync.QrCodec
-import ru.bookreceipts.app.sync.SyncInvite
+import ru.bookreceipts.app.sync.ScannedInvite
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun QrScanScreen(
-    onScanned: (SyncInvite) -> Unit,
-    onCancel: () -> Unit
+    onScanned: (ScannedInvite) -> Unit,
+    onCancel: () -> Unit,
+    hint: String = "Код появится на экране «Открыть для второго телефона»"
 ) {
     val view = LocalView.current
     val appScheme = MaterialTheme.colorScheme
@@ -86,14 +87,15 @@ fun QrScanScreen(
     }
 
     MaterialTheme(colorScheme = BookDarkColors) {
-        QrScanContent(onScanned = onScanned, onCancel = onCancel)
+        QrScanContent(onScanned = onScanned, onCancel = onCancel, hint = hint)
     }
 }
 
 @Composable
 private fun QrScanContent(
-    onScanned: (SyncInvite) -> Unit,
-    onCancel: () -> Unit
+    onScanned: (ScannedInvite) -> Unit,
+    onCancel: () -> Unit,
+    hint: String
 ) {
     val context = LocalContext.current
     var granted by remember {
@@ -172,7 +174,7 @@ private fun QrScanContent(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                "Код появится на экране «Открыть для второго телефона»",
+                                hint,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
@@ -215,7 +217,7 @@ private fun QrScanContent(
 }
 
 @Composable
-private fun CameraScanner(onInvite: (SyncInvite) -> Unit, modifier: Modifier) {
+private fun CameraScanner(onInvite: (ScannedInvite) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -303,7 +305,7 @@ private fun CameraScanner(onInvite: (SyncInvite) -> Unit, modifier: Modifier) {
     }
 }
 
-private fun decodeInvite(reader: MultiFormatReader, image: ImageProxy): SyncInvite? {
+private fun decodeInvite(reader: MultiFormatReader, image: ImageProxy): ScannedInvite? {
     val plane = image.planes.firstOrNull() ?: return null
     val width = image.width
     val height = image.height
@@ -318,5 +320,5 @@ private fun decodeInvite(reader: MultiFormatReader, image: ImageProxy): SyncInvi
     )
 
     val text = QrCodec.decode(reader, data, width, height) ?: return null
-    return SyncInvite.parse(text)
+    return ScannedInvite.parse(text)
 }

@@ -18,8 +18,12 @@ class SyncServer(
     private val db: RecipeDb,
     private val photos: PhotoIndex,
     private val bindAllInterfaces: Boolean,
+    private val shareUids: Set<String>? = null,
     private val onEvent: (Event) -> Unit
 ) {
+
+    private val shareMode: Boolean get() = shareUids != null
+    private val servedRecipeUids = mutableSetOf<String>()
 
     sealed interface Event {
         data class Waiting(
@@ -105,6 +109,7 @@ class SyncServer(
         guestMaxUpdatedAt = 0L
         guestShoppingMaxUpdatedAt = 0L
         guestSupportsShopping = false
+        servedRecipeUids.clear()
         startedAt = System.currentTimeMillis()
 
         val server = ServerSocket(0, 8, InetAddress.getByName(bindAddress))
@@ -252,6 +257,10 @@ class SyncServer(
     }
 
     private fun closeSession(): Response {
+        if (shareMode) {
+            onEvent(Event.Finished(servedRecipeUids.size, 0, false))
+            return Response(204, null, ByteArray(0), closeSession = true)
+        }
         val now = System.currentTimeMillis()
         guestDeviceId?.let { guest ->
             val previous = PeerState.get(db, guest)
@@ -295,7 +304,7 @@ class SyncServer(
         clientNonce = nonce
         guestDeviceId = query["device"].orEmpty().ifBlank { null }
         guestDeviceName = query["name"].orEmpty().ifBlank { "Устройство" }
-        guestSupportsShopping = query["features"].orEmpty()
+        guestSupportsShopping = !shareMode && query["features"].orEmpty()
             .split(',')
             .map { it.trim() }
             .any { it == SyncProtocol.FEATURE_SHOPPING }
@@ -305,6 +314,11 @@ class SyncServer(
         val code = SyncProtocol.pairCode(matchedSecret, libraryId, serverNonce, nonce)
         onEvent(Event.PeerConnected(guestDeviceName, code))
 
+        val features = if (shareMode) {
+            JSONArray().put(SyncProtocol.FEATURE_SHARE)
+        } else {
+            JSONArray().put(SyncProtocol.FEATURE_SHOPPING)
+        }
         return jsonResponse(JSONObject().apply {
             put("protocol", SyncProtocol.VERSION)
             put("schemaVersion", RecipeDb.SCHEMA_VERSION)
@@ -315,7 +329,7 @@ class SyncServer(
             put("serverNonce", serverNonce)
             put("sessionKey", sessionKey)
             put("photoCount", photos.count())
-            put("features", JSONArray().put(SyncProtocol.FEATURE_SHOPPING))
+            put("features", features)
         })
     }
 
@@ -348,7 +362,9 @@ class SyncServer(
         val limit = (query["limit"]?.toIntOrNull() ?: SyncProtocol.MAX_PAGE)
             .coerceIn(1, SyncProtocol.MAX_PAGE)
         val cursor = query["cursor"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val all = db.syncEntries(photos).sortedBy { it.uid }
+        val all = db.syncEntries(photos)
+            .filter { !shareMode || (it.uid in shareUids.orEmpty() && it.deletedAt == null) }
+            .sortedBy { it.uid }
         val page = all.drop(cursor).take(limit)
         val next = if (cursor + page.size < all.size) (cursor + page.size).toString() else null
         return jsonResponse(SyncProtocol.manifestJson(page, next))
@@ -356,13 +372,29 @@ class SyncServer(
 
     private fun recipe(uid: String): Response {
         requireActive()
+        if (shareMode && uid !in shareUids.orEmpty()) {
+            throw SyncException("recipe_not_found", 404, "Нет такого рецепта")
+        }
         val local = db.byUid(uid) ?: throw SyncException("recipe_not_found", 404, "Нет такого рецепта")
+        if (shareMode && local.deletedAt != null) {
+            throw SyncException("recipe_not_found", 404, "Нет такого рецепта")
+        }
+        if (shareMode && servedRecipeUids.add(uid)) {
+            onEvent(Event.Progress("Отправлено рецептов: ${servedRecipeUids.size}"))
+        }
         val sha = photos.sha256(local.coverPath)
         return jsonResponse(SyncProtocol.recipeJson(local, sha))
     }
 
+    private fun rejectShareWrite() {
+        if (shareMode) {
+            throw SyncException("forbidden", 403, "В режиме «Поделиться» это недоступно")
+        }
+    }
+
     private fun putRecipes(body: ByteArray): Response {
         requireActive()
+        rejectShareWrite()
         val json = JSONObject(String(body, Charsets.UTF_8))
         val array = json.optJSONArray("recipes")
             ?: throw SyncException("bad_request", 400, "Нужен массив recipes")
@@ -408,6 +440,7 @@ class SyncServer(
 
     private fun shoppingState(query: Map<String, String>): Response {
         requireActive()
+        rejectShareWrite()
         val limit = (query["limit"]?.toIntOrNull() ?: SyncProtocol.MAX_PAGE)
             .coerceIn(1, SyncProtocol.MAX_PAGE)
         val cursor = query["cursor"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -426,6 +459,7 @@ class SyncServer(
 
     private fun putShopping(body: ByteArray): Response {
         requireActive()
+        rejectShareWrite()
         val json = JSONObject(String(body, Charsets.UTF_8))
         val array = json.optJSONArray("items")
             ?: throw SyncException("bad_request", 400, "Нужен массив items")
@@ -472,6 +506,14 @@ class SyncServer(
 
     private fun getPhoto(sha: String): Response {
         requireActive()
+        if (shareMode) {
+            val allowed = shareUids.orEmpty().asSequence()
+                .mapNotNull { db.byUid(it) }
+                .filter { it.deletedAt == null }
+                .mapNotNull { photos.sha256(it.coverPath) }
+                .toSet()
+            if (sha !in allowed) throw SyncException("photo_not_found", 404, "Нет такого фото")
+        }
         val file = photos.fileBySha(sha) ?: throw SyncException("photo_not_found", 404, "Нет такого фото")
         if (file.length() > SyncProtocol.MAX_PHOTO_BYTES) {
             throw SyncException("too_large", 413, "Фото слишком большое")
@@ -481,6 +523,7 @@ class SyncServer(
 
     private fun putPhoto(sha: String, body: ByteArray): Response {
         requireActive()
+        rejectShareWrite()
         if (body.isEmpty()) throw SyncException("bad_request", 400, "Пустое фото")
         val stored = photos.store(sha, body)
             ?: throw SyncException("hash_mismatch", 400, "Хэш не совпал с содержимым")

@@ -88,6 +88,7 @@ import ru.bookreceipts.app.data.RecipePortion
 import ru.bookreceipts.app.data.buildShoppingLines
 import ru.bookreceipts.app.data.formatDuration
 import ru.bookreceipts.app.data.recipeCategories
+import ru.bookreceipts.app.sync.ShareController
 import ru.bookreceipts.app.sync.SyncController
 import ru.bookreceipts.app.sync.SyncState
 import ru.bookreceipts.app.update.UpdateManager
@@ -103,6 +104,9 @@ private sealed interface Screen {
     data class Editor(val id: Long?) : Screen
     data object Settings : Screen
     data object Sync : Screen
+    data object ShareScan : Screen
+    data object ShareReceive : Screen
+    data class ShareSend(val uids: List<String>, val backTo: Screen) : Screen
     data object Shopping : Screen
     data object Menus : Screen
     data class MenuDetail(val id: String) : Screen
@@ -115,6 +119,7 @@ fun BookApp(
     db: RecipeDb,
     images: ImageStore,
     syncController: SyncController,
+    shareController: ShareController,
     updateManager: UpdateManager,
     cookingRuntime: CookingRuntime,
     syncRequest: Int = 0,
@@ -232,8 +237,11 @@ fun BookApp(
     }
 
     BackHandler(enabled = screen != Screen.Book && screen !is Screen.Cooking) {
-        screen = when (screen) {
+        val current = screen
+        screen = when (current) {
             is Screen.MenuDetail -> Screen.Menus
+            is Screen.ShareSend -> current.backTo
+            Screen.ShareScan, Screen.ShareReceive -> Screen.Settings
             else -> Screen.Book
         }
     }
@@ -252,6 +260,11 @@ fun BookApp(
             onMenus = { screen = Screen.Menus },
             onSettings = { screen = Screen.Settings },
             onAddToShopping = { portions -> addToShopping(portions) },
+            onShareRecipes = { chosen ->
+                val uids = chosen.map { it.uid }
+                shareController.startHost(uids)
+                screen = Screen.ShareSend(uids, Screen.Book)
+            },
             menus = menus,
             onCreateMenu = { title, chosen -> createMenu(title, chosen) },
             onAddToMenu = { menuId, chosen -> addRecipesToMenu(menuId, chosen) }
@@ -291,6 +304,10 @@ fun BookApp(
             onShowOnboarding = { showOnboarding = true },
             onBack = { screen = Screen.Book },
             onSync = { screen = Screen.Sync },
+            onReceiveByQr = {
+                shareController.reset()
+                screen = Screen.ShareScan
+            },
             onImported = {
                 ImageCache.clear()
                 scope.launch {
@@ -309,6 +326,39 @@ fun BookApp(
                 }
             }
         )
+
+        Screen.ShareScan -> {
+            BackHandler { screen = Screen.Settings }
+            ShareScanScreen(
+                onShareInvite = { invite ->
+                    shareController.join(invite)
+                    screen = Screen.ShareReceive
+                },
+                onCancel = { screen = Screen.Settings }
+            )
+        }
+
+        Screen.ShareReceive -> ShareReceiveScreen(
+            controller = shareController,
+            onFinish = { openBook ->
+                scope.launch {
+                    recipes = withContext(Dispatchers.IO) { db.all() }
+                    shareController.reset()
+                    screen = if (openBook) Screen.Book else Screen.Settings
+                }
+            }
+        )
+
+        is Screen.ShareSend -> {
+            val titles = remember(current.uids, recipes) {
+                current.uids.mapNotNull { uid -> recipes.firstOrNull { it.uid == uid }?.title }
+            }
+            ShareSendScreen(
+                titles = titles,
+                controller = shareController,
+                onFinish = { screen = current.backTo }
+            )
+        }
 
         Screen.Shopping -> ShoppingScreen(
             db = db,
@@ -359,6 +409,10 @@ fun BookApp(
             onBack = { screen = Screen.Book },
             onEdit = { recipe -> screen = Screen.Editor(recipe.id) },
             onCook = { recipe -> screen = Screen.Cooking(recipe.id) },
+            onShareQr = { recipe ->
+                shareController.startHost(listOf(recipe.uid))
+                screen = Screen.ShareSend(listOf(recipe.uid), Screen.Detail(recipe.id))
+            },
             onAddToShopping = { recipe, servings ->
                 addToShopping(listOf(RecipePortion(recipe, servings)))
             },
@@ -434,6 +488,7 @@ private fun BookScreen(
     onMenus: () -> Unit,
     onSettings: () -> Unit,
     onAddToShopping: (List<RecipePortion>) -> Unit,
+    onShareRecipes: (List<Recipe>) -> Unit,
     menus: List<Menu>,
     onCreateMenu: (String, List<Recipe>) -> Unit,
     onAddToMenu: (String, List<Recipe>) -> Unit
@@ -539,6 +594,26 @@ private fun BookScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val selectedRecipes = recipes.filter { it.id in selectedIds }
+                                if (selectedRecipes.isNotEmpty()) {
+                                    clearSelection()
+                                    onShareRecipes(selectedRecipes)
+                                }
+                            },
+                            enabled = selectedIds.isNotEmpty(),
+                            modifier = Modifier.size(48.dp, 52.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_share),
+                                contentDescription = "Поделиться по QR",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -855,6 +930,7 @@ private fun SettingsScreen(
     onShowOnboarding: () -> Unit,
     onBack: () -> Unit,
     onSync: () -> Unit,
+    onReceiveByQr: () -> Unit,
     onImported: () -> Unit
 ) {
     val context = LocalContext.current
@@ -980,6 +1056,24 @@ private fun SettingsScreen(
             ) {
                 Text("Синхронизировать с телефоном")
             }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onReceiveByQr,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Text("Получить рецепты по QR", color = MaterialTheme.colorScheme.onSurface)
+            }
+            Text(
+                "Принять выбранные рецепты с другого телефона по Wi-Fi. Остальная книга не меняется.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
 
             Spacer(Modifier.height(28.dp))
             Text("Данные", style = MaterialTheme.typography.titleLarge)
