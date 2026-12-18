@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -245,6 +246,7 @@ fun MenuDetailScreen(
                                 path = recipe?.coverPath,
                                 modifier = Modifier
                                     .size(56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         MaterialTheme.colorScheme.surfaceVariant,
                                         RoundedCornerShape(12.dp)
