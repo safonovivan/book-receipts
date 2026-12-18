@@ -29,7 +29,7 @@ data class StepDraft(
 
 data class RecipeDraft(
     val title: String = "",
-    val category: String = "Горячее",
+    val category: String = "",
     val servings: String = "2",
     val comment: String = "",
     val steps: List<StepDraft> = emptyList()

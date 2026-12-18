@@ -313,5 +313,6 @@ class RecipeDraftTest {
         assertEquals(1, value.steps.size)
         assertEquals("", value.steps.single().text)
         assertEquals(0, draftTotalSeconds(value))
+        assertEquals("", value.category)
     }
 }
