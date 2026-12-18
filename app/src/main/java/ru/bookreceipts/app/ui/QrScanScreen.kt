@@ -129,14 +129,11 @@ private fun QrScanContent(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        TextButton(onClick = onCancel) {
-                            Text("‹ Назад", color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
+                    CircleBackButton(
+                        onClick = onCancel,
+                        container = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
                 Box(

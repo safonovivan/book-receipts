@@ -652,18 +652,13 @@ private fun CloseCircle(onClick: () -> Unit) {
 
 @Composable
 private fun BackCircle(enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .background(CookCircle)
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = "Предыдущий шаг" },
-        contentAlignment = Alignment.Center
-    ) {
-        Text("‹", color = CookText, fontSize = 26.sp)
-    }
+    CircleBackButton(
+        onClick = onClick,
+        container = CookCircle,
+        tint = CookText,
+        enabled = enabled,
+        description = "Предыдущий шаг"
+    )
 }
 
 @Composable

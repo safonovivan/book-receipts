@@ -988,13 +988,11 @@ private fun SettingsScreen(
                     .padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
-                    Text("‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                BackIconButton(onClick = onBack)
                 Spacer(Modifier.weight(1f))
                 Text("Настройки", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(64.dp))
+                Spacer(Modifier.width(48.dp))
             }
 
             Spacer(Modifier.height(20.dp))

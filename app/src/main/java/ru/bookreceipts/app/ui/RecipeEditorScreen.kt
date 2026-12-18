@@ -185,8 +185,12 @@ fun RecipeEditorScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onCancel) {
-                    Text(if (initial == null) "Отмена" else "‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (initial == null) {
+                    TextButton(onClick = onCancel) {
+                        Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    BackIconButton(onClick = onCancel)
                 }
                 Text(
                     if (initial == null) "Новый рецепт" else "Редактировать",

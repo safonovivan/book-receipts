@@ -200,11 +200,7 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = { if (controller.isActive) confirmStop = true else leave() }
-                ) {
-                    Text("‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                BackIconButton(onClick = { if (controller.isActive) confirmStop = true else leave() })
                 Spacer(Modifier.weight(1f))
             }
 

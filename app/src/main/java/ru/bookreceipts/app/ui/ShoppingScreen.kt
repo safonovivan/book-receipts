@@ -190,9 +190,7 @@ fun ShoppingScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
-                    Text("‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                BackIconButton(onClick = onBack)
                 Spacer(Modifier.weight(1f))
                 Text("Закупка", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))

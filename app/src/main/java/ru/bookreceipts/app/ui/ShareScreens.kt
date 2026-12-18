@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -118,13 +119,11 @@ fun ShareSendScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { if (isInProgress) confirmStop = true else leave() }) {
-                    Text("‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                BackIconButton(onClick = { if (isInProgress) confirmStop = true else leave() })
                 Spacer(Modifier.weight(1f))
                 Text("Поделиться по QR", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(64.dp))
+                Spacer(Modifier.width(48.dp))
             }
             Spacer(Modifier.height(14.dp))
 
@@ -310,13 +309,11 @@ fun ShareReceiveScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = leaveToSettings) {
-                    Text("‹ Назад", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                BackIconButton(onClick = leaveToSettings)
                 Spacer(Modifier.weight(1f))
                 Text("Получение рецептов", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(64.dp))
+                Spacer(Modifier.width(48.dp))
             }
             Spacer(Modifier.height(14.dp))
 

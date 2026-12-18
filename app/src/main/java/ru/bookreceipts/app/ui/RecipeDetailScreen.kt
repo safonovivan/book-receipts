@@ -119,17 +119,11 @@ fun DetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clickable(onClick = onBack)
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("‹", fontSize = 28.sp, color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
+                    CircleBackButton(
+                        onClick = onBack,
+                        container = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        size = 40.dp
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
                             shape = RoundedCornerShape(50),
