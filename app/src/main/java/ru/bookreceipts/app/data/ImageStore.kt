@@ -30,8 +30,16 @@ class ImageStore(private val context: Context) {
     }
 
     fun importUri(uri: Uri): String? {
+        return importSource(ImageDecoder.createSource(context.contentResolver, uri))
+    }
+
+    fun importFile(file: File): String? {
+        return importSource(ImageDecoder.createSource(file))
+    }
+
+    private fun importSource(source: ImageDecoder.Source): String? {
         return try {
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val side = max(info.size.width, info.size.height)
                 if (side > 2048) {
                     val scale = 2048f / side
@@ -45,7 +53,7 @@ class ImageStore(private val context: Context) {
             val target = File(dir, "photo_${System.currentTimeMillis()}.jpg")
             save(bitmap, target)
         } catch (t: Throwable) {
-            Log.e("ImageStore", "uri import failed", t)
+            Log.e("ImageStore", "image import failed", t)
             null
         }
     }

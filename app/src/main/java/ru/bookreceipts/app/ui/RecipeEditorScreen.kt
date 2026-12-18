@@ -1,5 +1,11 @@
 package ru.bookreceipts.app.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -41,17 +47,21 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +81,7 @@ import ru.bookreceipts.app.data.newStep
 import ru.bookreceipts.app.data.toDraft
 import ru.bookreceipts.app.data.toRecipe
 import ru.bookreceipts.app.data.validateDraft
+import java.io.File
 import kotlin.math.roundToInt
 
 private val COMMON_UNITS = listOf(
@@ -94,6 +105,13 @@ fun RecipeEditorScreen(
     var coverPath by remember(initial) { mutableStateOf(initial?.coverPath) }
     var saving by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val hasCamera = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    }
+    var showPhotoSource by remember { mutableStateOf(false) }
+    var showCameraDenied by remember { mutableStateOf(false) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val errors = validateDraft(draft)
     val totalSeconds = draftTotalSeconds(draft)
@@ -109,6 +127,48 @@ fun RecipeEditorScreen(
                 val path = withContext(Dispatchers.IO) { images.importUri(uri) }
                 if (path != null) coverPath = path
             }
+        }
+    }
+
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val path = pendingCameraPath
+        pendingCameraPath = null
+        if (path != null) {
+            val file = File(path)
+            if (success && file.exists()) {
+                scope.launch {
+                    val imported = withContext(Dispatchers.IO) { images.importFile(file) }
+                    file.delete()
+                    if (imported != null) coverPath = imported
+                }
+            } else {
+                file.delete()
+            }
+        }
+    }
+
+    fun launchCamera() {
+        if (!hasCamera) {
+            Toast.makeText(context, "Камера недоступна", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "photo_${System.currentTimeMillis()}.jpg")
+        pendingCameraPath = file.absolutePath
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            camera.launch(uri)
+        } catch (t: Throwable) {
+            pendingCameraPath = null
+            file.delete()
+            Toast.makeText(context, "Не удалось открыть камеру", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            launchCamera()
+        } else {
+            showCameraDenied = true
         }
     }
 
@@ -165,7 +225,7 @@ fun RecipeEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(160.dp)
-                        .clickable { picker.launch("image/*") }
+                        .clickable { showPhotoSource = true }
                 ) {
                     if (coverPath != null) {
                         RecipeImage(
@@ -358,6 +418,75 @@ fun RecipeEditorScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showPhotoSource) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSource = false },
+            title = { Text(if (coverPath == null) "Добавить фото" else "Заменить фото") },
+            text = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            showPhotoSource = false
+                            picker.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Из галереи")
+                    }
+                    if (hasCamera) {
+                        TextButton(
+                            onClick = {
+                                showPhotoSource = false
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                    launchCamera()
+                                } else {
+                                    cameraPermission.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Сделать фото")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPhotoSource = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
+    if (showCameraDenied) {
+        AlertDialog(
+            onDismissRequest = { showCameraDenied = false },
+            title = { Text("Нужен доступ к камере") },
+            text = { Text("Чтобы сделать фото блюда, разрешите приложению использовать камеру в настройках.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCameraDenied = false
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)
+                        )
+                        runCatching { context.startActivity(intent) }.onFailure {
+                            Toast.makeText(context, "Не удалось открыть настройки", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Открыть настройки")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCameraDenied = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }
 

@@ -21,8 +21,8 @@ android {
         applicationId = "ru.bookreceipts.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.4.7"
+        versionCode = 30
+        versionName = "1.4.8"
     }
 
     signingConfigs {
