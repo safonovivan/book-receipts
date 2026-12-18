@@ -62,6 +62,7 @@ import ru.bookreceipts.app.data.MAX_STEP_MINUTES
 import ru.bookreceipts.app.data.Recipe
 import ru.bookreceipts.app.data.RecipeDraft
 import ru.bookreceipts.app.data.StepDraft
+import ru.bookreceipts.app.data.filterCategoryChips
 import ru.bookreceipts.app.data.draftTotalSeconds
 import ru.bookreceipts.app.data.formatDuration
 import ru.bookreceipts.app.data.newDraft
@@ -207,12 +208,13 @@ fun RecipeEditorScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(Modifier.height(10.dp))
-                if (categories.isNotEmpty()) {
+                val visibleCategories = filterCategoryChips(categories, draft.category)
+                if (visibleCategories.isNotEmpty()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(categories) { item ->
+                        items(visibleCategories) { item ->
                             val selected = item == draft.category.trim()
                             Surface(
                                 shape = RoundedCornerShape(50),
