@@ -377,25 +377,38 @@ private fun ShoppingList(
                                 onCheckedChange = { onToggle(item) },
                                 colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                             )
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    item.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (item.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                    textDecoration = if (item.checked) TextDecoration.LineThrough else null,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                val amount = formatQuantity(item.qty, item.unit)
-                                if (amount.isNotBlank()) {
-                                    Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        amount,
+                                        item.name,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textDecoration = if (item.checked) TextDecoration.LineThrough else null
+                                        color = if (item.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                        textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val amount = formatQuantity(item.qty, item.unit)
+                                    if (amount.isNotBlank()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            amount,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textDecoration = if (item.checked) TextDecoration.LineThrough else null
+                                        )
+                                    }
+                                }
+                                val note = item.note?.trim().orEmpty()
+                                if (note.isNotEmpty()) {
+                                    Text(
+                                        note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (item.checked) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+                                        modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
                             }

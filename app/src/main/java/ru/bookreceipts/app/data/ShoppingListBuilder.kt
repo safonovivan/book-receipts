@@ -58,7 +58,7 @@ fun buildShoppingLines(portions: List<RecipePortion>): List<ShoppingLine> {
                 } else {
                     existing.copy(
                         qty = (existing.qty ?: 0.0) + amount.qty * factor,
-                        note = existing.note ?: note
+                        note = ShoppingNotes.merge(existing.note, note)
                     )
                 }
             }

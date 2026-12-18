@@ -41,7 +41,7 @@ fun planShoppingMerge(
                 qty = mergedQty,
                 checked = false,
                 source = match.source ?: candidate.source,
-                note = match.note ?: candidate.note,
+                note = ShoppingNotes.merge(match.note, candidate.note),
                 updatedAt = now
             )
         } else {

@@ -24,14 +24,15 @@ class ShoppingMergeTest {
         name: String,
         qty: Double?,
         unit: String?,
-        source: String? = "Рецепт"
+        source: String? = "Рецепт",
+        note: String? = null
     ) = ShoppingLine(
         name = name,
         qty = qty,
         unit = unit,
         group = groupFor(name),
         source = source,
-        note = null
+        note = note
     )
 
     @Test
@@ -233,6 +234,80 @@ class ShoppingMergeTest {
 
         assertTrue(plan.updates.isEmpty())
         assertEquals("onion-g", plan.inserts.single().uid)
+    }
+
+    @Test
+    fun `merge appends new note to existing note`() {
+        val existing = ShoppingItem(
+            id = 4L,
+            uid = "butter-uid",
+            name = "Масло сливочное",
+            qty = 10.0,
+            unit = "г",
+            group = ShoppingGroup.DAIRY.title,
+            note = "для формы",
+            sort = 1
+        )
+
+        val plan = planShoppingMerge(
+            existing = listOf(existing),
+            additions = listOf(line("Масло сливочное", 20.0, "г", note = "для теста")),
+            now = 5_000L,
+            nextSort = 2,
+            newUid = { "unused" }
+        )
+
+        val updated = plan.updates.single()
+        assertEquals(30.0, updated.qty ?: 0.0, 0.001)
+        assertEquals("для формы · для теста", updated.note)
+    }
+
+    @Test
+    fun `merge does not duplicate existing note`() {
+        val existing = ShoppingItem(
+            id = 4L,
+            uid = "butter-uid",
+            name = "Масло сливочное",
+            qty = 10.0,
+            unit = "г",
+            group = ShoppingGroup.DAIRY.title,
+            note = "для формы",
+            sort = 1
+        )
+
+        val plan = planShoppingMerge(
+            existing = listOf(existing),
+            additions = listOf(line("Масло сливочное", 20.0, "г", note = " Для формы ")),
+            now = 5_000L,
+            nextSort = 2,
+            newUid = { "unused" }
+        )
+
+        assertEquals("для формы", plan.updates.single().note)
+    }
+
+    @Test
+    fun `merge keeps existing note when addition has none`() {
+        val existing = ShoppingItem(
+            id = 4L,
+            uid = "butter-uid",
+            name = "Масло сливочное",
+            qty = 10.0,
+            unit = "г",
+            group = ShoppingGroup.DAIRY.title,
+            note = "для формы",
+            sort = 1
+        )
+
+        val plan = planShoppingMerge(
+            existing = listOf(existing),
+            additions = listOf(line("Масло сливочное", 20.0, "г")),
+            now = 5_000L,
+            nextSort = 2,
+            newUid = { "unused" }
+        )
+
+        assertEquals("для формы", plan.updates.single().note)
     }
 
     @Test

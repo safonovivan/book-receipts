@@ -136,6 +136,40 @@ class ShoppingTest {
     }
 
     @Test
+    fun `same ingredient notes from two recipes are merged`() {
+        val cake = recipe(
+            "Шарлотка",
+            8,
+            Ingredient("Масло сливочное", 10.0, "г", "для формы")
+        )
+        val cookies = recipe(
+            "Печенье",
+            4,
+            Ingredient("Масло сливочное", 20.0, "г", "для теста")
+        )
+
+        val lines = buildShoppingLines(
+            listOf(RecipePortion(cake, 8), RecipePortion(cookies, 4))
+        )
+
+        val butter = lines.single { it.name == "Масло сливочное" }
+        assertEquals(30.0, butter.qty ?: 0.0, 0.001)
+        assertEquals("для формы · для теста", butter.note)
+    }
+
+    @Test
+    fun `same note from two recipes is not duplicated`() {
+        val first = recipe("Шарлотка", 8, Ingredient("Масло сливочное", 10.0, "г", "для формы"))
+        val second = recipe("Кекс", 8, Ingredient("Масло сливочное", 20.0, "г", " Для формы "))
+
+        val lines = buildShoppingLines(
+            listOf(RecipePortion(first, 8), RecipePortion(second, 8))
+        )
+
+        assertEquals("для формы", lines.single().note)
+    }
+
+    @Test
     fun `incompatible units are separate lines`() {
         val a = recipe("Салат", 2, item("Лук", 1.0, "шт"))
         val b = recipe("Суп", 3, item("Лук", 2.0, "луковицы"))
