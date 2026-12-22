@@ -1,6 +1,5 @@
 package ru.bookreceipts.app.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,9 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,21 +31,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ru.bookreceipts.app.R
 import ru.bookreceipts.app.data.Ingredient
 import ru.bookreceipts.app.data.ListedIngredient
@@ -70,14 +61,10 @@ fun DetailScreen(
     onShareQr: (Recipe) -> Unit,
     onAddToShopping: (Recipe, Int) -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
     var bySteps by remember(recipe?.uid) { mutableStateOf(true) }
     var shareOpen by remember(recipe?.uid) { mutableStateOf(false) }
-    var excludeComment by remember(recipe?.uid) { mutableStateOf(false) }
     var addToShopping by remember(recipe?.uid) { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
 
     if (recipe == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -304,130 +291,14 @@ fun DetailScreen(
     }
 
     if (shareOpen) {
-        fun sharePdf(a4: Boolean) {
-            if (busy) return
-            busy = true
-            scope.launch {
-                val result = runCatching {
-                    withContext(Dispatchers.IO) {
-                        makeRecipePdf(context, recipe, !excludeComment, a4)
-                    }
-                }
-                busy = false
-                result.onSuccess { file ->
-                    shareOpen = false
-                    shareRecipePdf(context, file, recipe.title)
-                }.onFailure { error ->
-                    Toast.makeText(
-                        context,
-                        "Не удалось создать PDF: ${error.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-
-        AlertDialog(
-            onDismissRequest = { if (!busy) shareOpen = false },
-            title = { Text("Поделиться рецептом") },
-            text = {
-                Column {
-                    if (recipe.comment.isNullOrBlank()) {
-                        Text(
-                            "У рецепта нет комментария.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable {
-                                if (!busy) excludeComment = !excludeComment
-                            }
-                        ) {
-                            Checkbox(
-                                checked = excludeComment,
-                                onCheckedChange = { excludeComment = it },
-                                enabled = !busy,
-                                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                            )
-                            Text(
-                                "Не включать комментарий",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            shareOpen = false
-                            onShareQr(recipe)
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Text("Поделиться по QR", color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Text(
-                        "По QR рецепт передаётся целиком — с комментарием и фото.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                    )
-                    OutlinedButton(
-                        onClick = { sharePdf(false) },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Text("PDF-карточка для телефона", color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { sharePdf(true) },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Text("PDF A4", color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    if (busy) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                "  Готовим PDF…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+        RecipeShareDialog(
+            recipes = listOf(recipe),
+            onDismiss = { shareOpen = false },
+            onShareQr = {
+                shareOpen = false
+                onShareQr(recipe)
             },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        shareRecipeText(context, recipe, !excludeComment)
-                        shareOpen = false
-                    }
-                ) {
-                    Text("Текст", color = MaterialTheme.colorScheme.primary)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { shareOpen = false }, enabled = !busy) {
-                    Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            onShared = { shareOpen = false }
         )
     }
 

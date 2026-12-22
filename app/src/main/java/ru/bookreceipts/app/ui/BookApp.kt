@@ -509,6 +509,7 @@ private fun BookScreen(
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var addDialogRecipes by remember { mutableStateOf<List<Recipe>?>(null) }
     var menuDialogRecipes by remember { mutableStateOf<List<Recipe>?>(null) }
+    var shareDialogRecipes by remember { mutableStateOf<List<Recipe>?>(null) }
 
     fun clearSelection() {
         selectionMode = false
@@ -599,10 +600,7 @@ private fun BookScreen(
                         OutlinedButton(
                             onClick = {
                                 val selectedRecipes = recipes.filter { it.id in selectedIds }
-                                if (selectedRecipes.isNotEmpty()) {
-                                    clearSelection()
-                                    onShareRecipes(selectedRecipes)
-                                }
+                                if (selectedRecipes.isNotEmpty()) shareDialogRecipes = selectedRecipes
                             },
                             enabled = selectedIds.isNotEmpty(),
                             modifier = Modifier.size(48.dp, 52.dp),
@@ -612,7 +610,7 @@ private fun BookScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_share),
-                                contentDescription = "Поделиться по QR",
+                                contentDescription = "Поделиться",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -814,6 +812,22 @@ private fun BookScreen(
                 menuDialogRecipes = null
                 clearSelection()
                 onCreateMenu(title, chosen)
+            }
+        )
+    }
+
+    shareDialogRecipes?.let { chosen ->
+        RecipeShareDialog(
+            recipes = chosen,
+            onDismiss = { shareDialogRecipes = null },
+            onShareQr = {
+                shareDialogRecipes = null
+                clearSelection()
+                onShareRecipes(chosen)
+            },
+            onShared = {
+                shareDialogRecipes = null
+                clearSelection()
             }
         )
     }

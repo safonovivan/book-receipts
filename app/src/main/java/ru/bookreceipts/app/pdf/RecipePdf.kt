@@ -12,10 +12,13 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.res.ResourcesCompat
 import ru.bookreceipts.app.R
+import ru.bookreceipts.app.data.Ingredient
 import ru.bookreceipts.app.data.Recipe
+import ru.bookreceipts.app.data.RecipeStep
 import ru.bookreceipts.app.data.formatDuration
 import ru.bookreceipts.app.data.formatQuantity
 import ru.bookreceipts.app.data.generalIngredients
+import ru.bookreceipts.app.data.recipeFileBase
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -34,11 +37,44 @@ object RecipePdf {
         recipe: Recipe,
         coverFile: File?,
         includeComment: Boolean,
-        output: File
+        output: File,
+        stepIngredients: Boolean = false
+    ): File = writeCardMany(
+        context = context,
+        recipes = listOf(recipe),
+        coverFiles = listOf(coverFile),
+        includeComment = includeComment,
+        output = output,
+        stepIngredients = stepIngredients
+    )
+
+    fun writeA4(
+        context: Context,
+        recipe: Recipe,
+        coverFile: File?,
+        includeComment: Boolean,
+        output: File,
+        stepIngredients: Boolean = false
+    ): File = writeA4Many(
+        context = context,
+        recipes = listOf(recipe),
+        coverFiles = listOf(coverFile),
+        includeComment = includeComment,
+        output = output,
+        stepIngredients = stepIngredients
+    )
+
+    fun writeCardMany(
+        context: Context,
+        recipes: List<Recipe>,
+        coverFiles: List<File?>,
+        includeComment: Boolean,
+        output: File,
+        stepIngredients: Boolean = false
     ): File = write(
         context = context,
-        recipe = recipe,
-        coverFile = coverFile,
+        recipes = recipes,
+        coverFiles = coverFiles,
         includeComment = includeComment,
         output = output,
         style = Style(
@@ -51,19 +87,21 @@ object RecipePdf {
             bodySize = 8.8f,
             metaSize = 8f,
             keepStepsTogether = false
-        )
+        ),
+        stepIngredients = stepIngredients
     )
 
-    fun writeA4(
+    fun writeA4Many(
         context: Context,
-        recipe: Recipe,
-        coverFile: File?,
+        recipes: List<Recipe>,
+        coverFiles: List<File?>,
         includeComment: Boolean,
-        output: File
+        output: File,
+        stepIngredients: Boolean = false
     ): File = write(
         context = context,
-        recipe = recipe,
-        coverFile = coverFile,
+        recipes = recipes,
+        coverFiles = coverFiles,
         includeComment = includeComment,
         output = output,
         style = Style(
@@ -76,7 +114,8 @@ object RecipePdf {
             bodySize = 10.5f,
             metaSize = 9.5f,
             keepStepsTogether = true
-        )
+        ),
+        stepIngredients = stepIngredients
     )
 
     private data class Style(
@@ -93,22 +132,51 @@ object RecipePdf {
 
     private fun write(
         context: Context,
-        recipe: Recipe,
-        coverFile: File?,
+        recipes: List<Recipe>,
+        coverFiles: List<File?>,
         includeComment: Boolean,
         output: File,
-        style: Style
+        style: Style,
+        stepIngredients: Boolean
     ): File {
-        val serif = ResourcesCompat.getFont(context, R.font.pt_serif_regular) ?: Typeface.SERIF
+        require(recipes.isNotEmpty()) { "Нет рецептов для PDF" }
         val serifBold = ResourcesCompat.getFont(context, R.font.pt_serif_bold)
             ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
         val sans = ResourcesCompat.getFont(context, R.font.inter_variable) ?: Typeface.SANS_SERIF
-        val sansBold = Typeface.create(sans, Typeface.BOLD)
 
         val document = PdfDocument()
         val layout = Layout(document, style)
-        layout.newPage()
+        recipes.forEachIndexed { index, recipe ->
+            layout.newPage()
+            drawRecipe(
+                layout = layout,
+                recipe = recipe,
+                coverFile = coverFiles.getOrNull(index),
+                includeComment = includeComment,
+                style = style,
+                sans = sans,
+                serifBold = serifBold,
+                stepIngredients = stepIngredients
+            )
+        }
+        layout.finish()
 
+        output.parentFile?.mkdirs()
+        FileOutputStream(output).use { stream -> document.writeTo(stream) }
+        document.close()
+        return output
+    }
+
+    private fun drawRecipe(
+        layout: Layout,
+        recipe: Recipe,
+        coverFile: File?,
+        includeComment: Boolean,
+        style: Style,
+        sans: Typeface,
+        serifBold: Typeface,
+        stepIngredients: Boolean
+    ) {
         drawCover(layout, coverFile, style)
         layout.gap(style.bodySize * 0.9f)
         layout.paragraph(
@@ -157,12 +225,19 @@ object RecipePdf {
             val numberPaint = textPaint(serifBold, style.bodySize * 1.4f, TERRACOTTA)
             val timePaint = textPaint(sans, style.metaSize * 1.2f, MUTED)
             val stepTextPaint = textPaint(sans, style.bodySize * 1.4f, INK)
+            val ingredientNamePaint = textPaint(sans, style.bodySize * 1.25f, INK)
+            val ingredientAmountPaint = textPaint(sans, style.bodySize * 1.15f, MUTED)
+            val ingredientExtraPaint = textPaint(sans, style.metaSize * 1.15f, MUTED)
 
             if (style.keepStepsTogether) {
                 val sectionHeight = layout.stepsHeight(
-                    texts = recipe.steps.map { it.text.trim() },
+                    steps = recipe.steps,
                     headerPaint = numberPaint,
-                    textPaint = stepTextPaint
+                    textPaint = stepTextPaint,
+                    namePaint = ingredientNamePaint,
+                    amountPaint = ingredientAmountPaint,
+                    extraPaint = ingredientExtraPaint,
+                    stepIngredients = stepIngredients
                 ) + headingPaint.fontSpacing * 2f
                 layout.requireSpace(sectionHeight)
             } else {
@@ -170,12 +245,17 @@ object RecipePdf {
             }
 
             layout.heading("Шаги", headingPaint)
-            val stepReserve = if (style.keepStepsTogether) {
+            val baseStepReserve = if (style.keepStepsTogether) {
                 style.bodySize * 5f
             } else {
                 numberPaint.fontSpacing + stepTextPaint.fontSpacing * 0.6f
             }
             recipe.steps.forEachIndexed { index, step ->
+                val stepReserve = if (stepIngredients && step.ingredients.isNotEmpty()) {
+                    baseStepReserve + ingredientNamePaint.fontSpacing
+                } else {
+                    baseStepReserve
+                }
                 layout.requireSpace(stepReserve)
                 layout.stepHeader(
                     number = "${index + 1}",
@@ -191,16 +271,25 @@ object RecipePdf {
                         gapAfter = style.bodySize * 0.55f
                     )
                 }
+                if (stepIngredients && step.ingredients.isNotEmpty()) {
+                    step.ingredients.forEach { ingredient ->
+                        layout.stepIngredientRow(
+                            ingredient = ingredient,
+                            namePaint = ingredientNamePaint,
+                            amountPaint = ingredientAmountPaint,
+                            extraPaint = ingredientExtraPaint
+                        )
+                    }
+                    layout.gap(style.bodySize * 0.35f)
+                }
             }
         }
-
-        layout.finish()
-
-        output.parentFile?.mkdirs()
-        FileOutputStream(output).use { stream -> document.writeTo(stream) }
-        document.close()
-        return output
     }
+
+    private fun ingredientExtras(ingredient: Ingredient): String = buildList {
+        ingredient.note?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+        if (ingredient.optional) add("по желанию")
+    }.joinToString(" · ")
 
     private fun drawCover(layout: Layout, coverFile: File?, style: Style) {
         if (coverFile == null || !coverFile.isFile) return
@@ -289,14 +378,92 @@ object RecipePdf {
             ensure(space)
         }
 
-        fun stepsHeight(texts: List<String>, headerPaint: Paint, textPaint: Paint): Float {
+        fun stepsHeight(
+            steps: List<RecipeStep>,
+            headerPaint: Paint,
+            textPaint: Paint,
+            namePaint: Paint,
+            amountPaint: Paint,
+            extraPaint: Paint,
+            stepIngredients: Boolean
+        ): Float {
             var total = 0f
-            texts.forEach { text ->
+            val indent = namePaint.textSize * 1.2f
+            val available = width - indent
+            steps.forEach { step ->
                 total += headerPaint.fontSpacing
-                total += wrap(text, textPaint, width).size * textPaint.fontSpacing
+                total += wrap(step.text.trim(), textPaint, width).size * textPaint.fontSpacing
+                if (stepIngredients) {
+                    step.ingredients.forEach { ingredient ->
+                        total += stepIngredientRowHeight(
+                            ingredient = ingredient,
+                            namePaint = namePaint,
+                            amountPaint = amountPaint,
+                            extraPaint = extraPaint,
+                            available = available
+                        )
+                    }
+                    if (step.ingredients.isNotEmpty()) total += textPaint.textSize * 0.35f
+                }
                 total += textPaint.textSize * 0.55f
             }
             return total
+        }
+
+        private fun stepIngredientRowHeight(
+            ingredient: Ingredient,
+            namePaint: Paint,
+            amountPaint: Paint,
+            extraPaint: Paint,
+            available: Float
+        ): Float {
+            val amount = formatQuantity(ingredient.qty, ingredient.unit)
+            val amountWidth = if (amount.isBlank()) 0f else amountPaint.measureText(amount)
+            val nameWidth = (available - amountWidth - if (amountWidth > 0f) 8f else 0f)
+                .coerceAtLeast(namePaint.textSize)
+            var total = wrap(ingredient.name, namePaint, nameWidth).size * namePaint.fontSpacing
+            val extras = ingredientExtras(ingredient)
+            if (extras.isNotEmpty()) {
+                total += wrap(extras, extraPaint, available).size * extraPaint.fontSpacing
+            }
+            total += extraPaint.textSize * 0.45f
+            return total
+        }
+
+        fun stepIngredientRow(
+            ingredient: Ingredient,
+            namePaint: Paint,
+            amountPaint: Paint,
+            extraPaint: Paint
+        ) {
+            val indent = namePaint.textSize * 1.2f
+            val left = style.margin + indent
+            val available = width - indent
+            val amount = formatQuantity(ingredient.qty, ingredient.unit)
+            val amountWidth = if (amount.isBlank()) 0f else amountPaint.measureText(amount)
+            val nameWidth = (available - amountWidth - if (amountWidth > 0f) 8f else 0f)
+                .coerceAtLeast(namePaint.textSize)
+            val lines = wrap(ingredient.name, namePaint, nameWidth)
+            val lineHeight = namePaint.fontSpacing
+            lines.forEachIndexed { index, line ->
+                ensure(lineHeight)
+                val c = requireCanvas()
+                c.drawText(line, left, y - namePaint.fontMetrics.top, namePaint)
+                if (index == 0 && amountWidth > 0f) {
+                    val x = style.pageWidth - style.margin - amountWidth
+                    c.drawText(amount, x, y - amountPaint.fontMetrics.top, amountPaint)
+                }
+                y += lineHeight
+            }
+            val extras = ingredientExtras(ingredient)
+            if (extras.isNotEmpty()) {
+                wrap(extras, extraPaint, available).forEach { line ->
+                    ensure(extraPaint.fontSpacing)
+                    requireCanvas().drawText(line, left, y - extraPaint.fontMetrics.top, extraPaint)
+                    y += extraPaint.fontSpacing
+                }
+            }
+            y += extraPaint.textSize * 0.45f
         }
 
         fun gap(value: Float) {
@@ -470,7 +637,13 @@ object RecipePdf {
     }
 
     fun fileName(recipe: Recipe, suffix: String): String {
-        val base = ru.bookreceipts.app.data.recipeFileBase(recipe)
+        val base = recipeFileBase(recipe)
         return "$base-$suffix.pdf"
+    }
+
+    fun fileName(recipes: List<Recipe>, suffix: String): String {
+        if (recipes.size == 1) return fileName(recipes.first(), suffix)
+        val base = recipeFileBase(recipes.first())
+        return "$base-i-eshchyo-${recipes.size - 1}-$suffix.pdf"
     }
 }

@@ -1,5 +1,10 @@
 package ru.bookreceipts.app.data
 
+const val RECIPE_TEXT_SEPARATOR = "\n\n———\n\n"
+
+fun recipesShareText(recipes: List<Recipe>, includeComment: Boolean = true): String =
+    recipes.joinToString(RECIPE_TEXT_SEPARATOR) { recipeShareText(it, includeComment) }
+
 fun recipeShareText(recipe: Recipe, includeComment: Boolean = true): String {
     val builder = StringBuilder()
     builder.append(recipe.title.trim()).append('\n')

@@ -108,6 +108,37 @@ class RecipeTextTest {
     }
 
     @Test
+    fun `combined text for single recipe equals plain text`() {
+        val recipe = recipe()
+        assertEquals(recipeShareText(recipe), recipesShareText(listOf(recipe)))
+    }
+
+    @Test
+    fun `combined text joins recipes with separator`() {
+        val first = recipe(title = "Паста с томатами")
+        val second = recipe(title = "Шарлотка с яблоками", comment = null)
+        val combined = recipesShareText(listOf(first, second))
+
+        assertEquals(
+            recipeShareText(first) + RECIPE_TEXT_SEPARATOR + recipeShareText(second),
+            combined
+        )
+        assertTrue(combined.contains("\n\n———\n\nШарлотка с яблоками\n"))
+        assertTrue(combined.contains("Паста с томатами\n"))
+    }
+
+    @Test
+    fun `combined text applies includeComment to all recipes`() {
+        val first = recipe(title = "Первая", comment = "Комментарий 1")
+        val second = recipe(title = "Вторая", comment = "Комментарий 2")
+        val combined = recipesShareText(listOf(first, second), includeComment = false)
+
+        assertFalse(combined.contains("Комментарий"))
+        assertTrue(combined.contains("Первая"))
+        assertTrue(combined.contains("Вторая"))
+    }
+
+    @Test
     fun `file base replaces forbidden characters`() {
         assertEquals(
             "Паста-с-томатами-и-базиликом",
