@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import ru.bookreceipts.app.update.UpdateManager
+import ru.bookreceipts.app.update.UpdateRelease
 import ru.bookreceipts.app.update.UpdateState
 import java.io.File
 import java.util.Locale
@@ -245,6 +246,228 @@ fun UpdateSection(
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
+    }
+
+    if (showPermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionDialog = false },
+            title = { Text("Разрешить установку") },
+            text = {
+                Text(
+                    "Android требует разрешить установку обновлений из этого приложения. " +
+                        "Откройте настройки и включите «Разрешить из этого источника»."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPermissionDialog = false
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                        runCatching { permissionLauncher.launch(intent) }
+                            .onFailure { installError = "Не удалось открыть настройки разрешения" }
+                    }
+                ) {
+                    Text("Открыть настройки", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionDialog = false }) {
+                    Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun AutoUpdateDialog(
+    manager: UpdateManager,
+    release: UpdateRelease,
+    state: UpdateState,
+    onStartDownload: (UpdateRelease) -> Unit,
+    onDismiss: () -> Unit,
+    onFinished: () -> Unit
+) {
+    val context = LocalContext.current
+    var showPermissionDialog by remember(release.version) { mutableStateOf(false) }
+    var installError by remember(release.version) { mutableStateOf<String?>(null) }
+    var installerLaunched by remember(release.version) { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val current = manager.state.value
+        if (current is UpdateState.Ready && canRequestPackageInstalls(context)) {
+            val error = launchInstaller(context, current.file)
+            if (error == null) {
+                installerLaunched = true
+                onFinished()
+            } else {
+                installError = error
+            }
+        }
+    }
+
+    fun tryInstall(ready: UpdateState.Ready) {
+        if (installerLaunched) return
+        if (canRequestPackageInstalls(context)) {
+            val error = launchInstaller(context, ready.file)
+            if (error == null) {
+                installerLaunched = true
+                onFinished()
+            } else {
+                installError = error
+            }
+        } else {
+            showPermissionDialog = true
+        }
+    }
+
+    LaunchedEffect(state) {
+        val current = state
+        if (current is UpdateState.Ready && current.release.version == release.version) {
+            tryInstall(current)
+        }
+    }
+
+    when (state) {
+        is UpdateState.Available -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Доступно обновление ${release.version}") },
+                text = { Text("Вышла новая версия приложения. Скачать и установить сейчас?") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            installError = null
+                            installerLaunched = false
+                            onStartDownload(release)
+                        }
+                    ) {
+                        Text("Скачать и установить", color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text("Позже", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
+
+        is UpdateState.Downloading -> {
+            val total = state.total
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Загрузка обновления ${release.version}") },
+                text = {
+                    Column {
+                        if (total > 0) {
+                            val fraction = (state.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val sizeText = if (total > 0) {
+                            "${formatMegabytes(state.bytes)} из ${formatMegabytes(total)} МБ"
+                        } else {
+                            formatMegabytes(state.bytes) + " МБ"
+                        }
+                        Text(
+                            "Скачиваем обновление… $sizeText",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text("Скрыть", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
+
+        is UpdateState.Ready -> {
+            val ready = state
+            val canInstall = canRequestPackageInstalls(context)
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Обновление ${release.version}") },
+                text = {
+                    Text(
+                        text = when {
+                            installError != null -> installError.orEmpty()
+                            canInstall -> "Скачано и проверено. Открываем установщик…"
+                            else -> "Скачано и проверено. Нужно разрешение на установку из этого приложения."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (installError != null) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                confirmButton = {
+                    if (!canInstall) {
+                        TextButton(onClick = { showPermissionDialog = true }) {
+                            Text("Разрешить", color = MaterialTheme.colorScheme.primary)
+                        }
+                    } else if (installError != null) {
+                        TextButton(onClick = { tryInstall(ready) }) {
+                            Text("Повторить", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text("Позже", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
+
+        is UpdateState.Failed -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Не удалось скачать обновление") },
+                text = {
+                    Text(
+                        state.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            installError = null
+                            installerLaunched = false
+                            manager.download(release)
+                        }
+                    ) {
+                        Text("Повторить", color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text("Позже", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
+
+        else -> Unit
     }
 
     if (showPermissionDialog) {

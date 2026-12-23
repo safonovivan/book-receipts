@@ -92,6 +92,7 @@ import ru.bookreceipts.app.sync.ShareController
 import ru.bookreceipts.app.sync.SyncController
 import ru.bookreceipts.app.sync.SyncState
 import ru.bookreceipts.app.update.UpdateManager
+import ru.bookreceipts.app.update.UpdateRelease
 import ru.bookreceipts.app.update.UpdateState
 import java.io.File
 import java.text.SimpleDateFormat
@@ -135,6 +136,7 @@ fun BookApp(
     var onboardingDone by remember { mutableStateOf(OnboardingPrefs.read(context)) }
     var showOnboarding by rememberSaveable { mutableStateOf(false) }
     var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
+    var updateFlowRelease by remember { mutableStateOf<UpdateRelease?>(null) }
     val updateState by updateManager.state.collectAsState()
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -443,34 +445,46 @@ fun BookApp(
     }
 
     val autoOffer = updateState as? UpdateState.Available
-    if (
-        autoOffer != null &&
-        !autoOffer.manual &&
-        autoOffer.release.version != dismissedUpdateVersion &&
-        screen == Screen.Book
-    ) {
-        AlertDialog(
-            onDismissRequest = { dismissedUpdateVersion = autoOffer.release.version },
-            title = { Text("Доступно обновление ${autoOffer.release.version}") },
-            text = {
-                Text("Вышла новая версия приложения. Открыть настройки, чтобы скачать и установить обновление?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        dismissedUpdateVersion = autoOffer.release.version
-                        screen = Screen.Settings
-                    }
-                ) {
-                    Text("Перейти к обновлению", color = MaterialTheme.colorScheme.primary)
+    val offer = autoOffer?.takeIf {
+        !it.manual && it.release.version != dismissedUpdateVersion
+    }
+    val flowRelease = updateFlowRelease
+    if (screen == Screen.Book) {
+        if (flowRelease == null && offer != null) {
+            AutoUpdateDialog(
+                manager = updateManager,
+                release = offer.release,
+                state = updateState,
+                onStartDownload = { release ->
+                    updateFlowRelease = release
+                    updateManager.download(release)
+                },
+                onDismiss = { dismissedUpdateVersion = offer.release.version },
+                onFinished = { dismissedUpdateVersion = offer.release.version }
+            )
+        } else if (flowRelease != null &&
+            (updateState is UpdateState.Downloading ||
+                updateState is UpdateState.Ready ||
+                updateState is UpdateState.Failed)
+        ) {
+            AutoUpdateDialog(
+                manager = updateManager,
+                release = flowRelease,
+                state = updateState,
+                onStartDownload = { release ->
+                    updateFlowRelease = release
+                    updateManager.download(release)
+                },
+                onDismiss = {
+                    dismissedUpdateVersion = flowRelease.version
+                    updateFlowRelease = null
+                },
+                onFinished = {
+                    dismissedUpdateVersion = flowRelease.version
+                    updateFlowRelease = null
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { dismissedUpdateVersion = autoOffer.release.version }) {
-                    Text("Позже", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        )
+            )
+        }
     }
 }
 

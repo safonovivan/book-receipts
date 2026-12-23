@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -269,6 +270,7 @@ fun RecipeEditorScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(Modifier.height(10.dp))
@@ -304,6 +306,7 @@ fun RecipeEditorScreen(
                     label = { Text("Категория") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = RoundedCornerShape(12.dp)
                 )
                 Row(
@@ -353,6 +356,7 @@ fun RecipeEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 96.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = RoundedCornerShape(12.dp)
                 )
 
@@ -544,6 +548,7 @@ private fun StepEditorCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(12.dp)
             )
 
@@ -651,6 +656,7 @@ private fun IngredientEditorRow(
                     onValueChange = { onChange(ingredient.copy(name = it)) },
                     label = { Text("Название") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 )
@@ -691,6 +697,7 @@ private fun IngredientEditorRow(
                     onValueChange = { onChange(ingredient.copy(note = it)) },
                     label = { Text("Заметка") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 )
